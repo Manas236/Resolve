@@ -1,5 +1,6 @@
 """Checkpoint public Shorts discovery, transcription and candidate review on the office PC."""
 import argparse
+from collections import Counter
 from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
@@ -17,7 +18,7 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from resolve_pipeline.config import read_env_file
-from resolve_pipeline.quotes import catalog
+from resolve_pipeline.quotes import catalog, is_paragraph
 
 ROOT = Path(__file__).resolve().parents[1]
 AXES = ("clarity", "shape", "irony", "theme", "voice")
@@ -77,17 +78,17 @@ def ytdlp(*args):
 
 
 def discover(db, target, priority):
-    listing = ytdlp("--flat-playlist", "--dump-json", target)
+    listing = ytdlp("--playlist-end", "50", "--flat-playlist", "--dump-json", target)
     for line in listing.splitlines():
         row = json.loads(line)
         vid = row.get("id", "")
         if not re.fullmatch(r"[\w-]{11}", vid):
             continue
-        channel = row.get("channel_url") or row.get("uploader_url") or target
+        channel = (row.get("channel_url") or row.get("uploader_url") or target) if target.startswith("ytsearch") else target
         if "ytsearch" in channel:
             continue
         channel = channel.removesuffix("/shorts").rstrip("/") + "/shorts"
-        if target.startswith("ytsearch") and (row.get("duration") or 999) > 180 and "/shorts/" not in row.get("url", ""):
+        if target.startswith("ytsearch") and (row.get("duration") or 0) > 180 and "/shorts/" not in row.get("url", ""):
             continue
         if target.startswith("ytsearch") and "/shorts/" not in row.get("url", ""):
             try:
@@ -165,8 +166,10 @@ class Reader:
                 for axis, label in zip(AXES, labels):
                     score = self.classifier(context if axis == "voice" else text, [label], multi_label=True)
                     scores[axis] = 1 + round(4 * score["scores"][0])
+        turn = re.search(r"\s+(?=(?:but|yet|until|only to)\b)", text, re.I)
+        cut = turn.start() if turn and min(len(t.split()) for t in (text[:turn.start()], text[turn.start():])) >= 3 else None
         return {"text": text, "english": english, "confident": confident,
-                "scores": scores, "split": None}, "easyocr"
+                "scores": scores, "split": cut}, "easyocr"
 
 
 def images(vid, root):
@@ -214,10 +217,11 @@ def export(db, bank, seed_handles=()):
             if line.strip():
                 row = json.loads(line)
                 known.add((row.get("creator") or row["speaker"]).lstrip("@").casefold())
-    known.update(h.lstrip("@").casefold() for h in seed_handles)
+    yields = Counter({h.lstrip("@").casefold(): 0 for h in seed_handles})
+    yields.update(r["creator"].lstrip("@").casefold() for r in rows)
     creators = {r["creator"].lstrip("@").casefold() for r in rows}
     print(json.dumps({"distinct_seed_matches": len(seeds), "thumbnail_seed_matches": len(thumbnail_matches),
-                      "stages": counts, "new_texts": len(rows), "new_creators": len(creators - known)}), flush=True)
+                      "per_creator_candidates": yields, "stages": counts, "new_texts": len(rows), "new_creators": len(creators - known)}), flush=True)
 
 
 
@@ -227,13 +231,14 @@ def main():
     parser.add_argument("--seeds", type=Path, default=ROOT/"tools/harvest_seeds.json")
     parser.add_argument("--daily", type=int, default=40)
     parser.add_argument("--interval", type=int, default=15)
+    parser.add_argument("--per-creator", type=int, default=8)
     parser.add_argument("--misses", type=int, default=5)
     parser.add_argument("--model", default=os.getenv("RESOLVE_VISION_MODEL", "gemini-2.5-flash"))
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     args.root.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("HF_HOME", str(args.root / "models" / "huggingface"))
-    if args.daily < 0 or args.interval < 1 or args.misses < 1:
+    if args.per_creator < 1 or args.daily < 0 or args.interval < 1 or args.misses < 1:
         parser.error("Daily cap must be nonnegative; interval and miss limit must be positive.")
     with closing(sqlite3.connect(args.root/"harvest-lock.sqlite3", timeout=0)) as lock:
         try:
@@ -257,8 +262,11 @@ def run(args, db):
     with db:
         seed_handles = json.loads(args.seeds.read_text(encoding="utf-8-sig"))
         for handle in seed_handles:
-            db.execute("INSERT OR IGNORE INTO channels(url,priority) VALUES(?,2)", ("https://www.youtube.com/"+handle+"/shorts",))
-        db.execute("INSERT OR IGNORE INTO channels(url,priority) VALUES(?,0)", ('ytsearch50:English reflective aphorisms irony self respect #shorts',))
+            db.execute("INSERT INTO channels(url,priority) VALUES(?,2) ON CONFLICT(url) DO UPDATE SET done=0,priority=2", ("https://www.youtube.com/"+handle+"/shorts",))
+        searches = ("English reflective aphorisms irony self respect", "late night thoughts regret self worth",
+                    "quiet truths solitude relatable text", "discipline sacrifice paradox gym thoughts")
+        db.executemany("INSERT INTO channels(url,priority) VALUES(?,0) ON CONFLICT(url) DO UPDATE SET done=0",
+                       [(f"ytsearch50:{query} #shorts",) for query in searches])
     if bank.resolve() == seed.resolve():
         raise ValueError("Candidate export and seed bank must use different paths.")
     if bank.is_file():
@@ -271,14 +279,22 @@ def run(args, db):
                                (vid, json.dumps(row)))
                     seen.add(normalized(row["text"]))
     export(db, bank, seed_handles)
+    accepted = Counter(json.loads(raw)["creator"].lstrip("@").casefold() for raw, in
+                       db.execute("SELECT result FROM videos WHERE status='accepted'"))
+    before = accepted.copy()
     with db:
+        if not db.execute("SELECT 1 FROM config WHERE key='paragraph_v2'").fetchone():
+            db.execute("UPDATE videos SET status='pending' WHERE status='format'")
+            db.execute("INSERT INTO config VALUES('paragraph_v2',1)")
         db.execute("UPDATE videos SET status='pending' WHERE status='retry'")
         db.execute("UPDATE channels SET done=0 WHERE done=-1")
     while True:
         channel = db.execute("SELECT url,priority FROM channels WHERE done=0 ORDER BY priority DESC LIMIT 1").fetchone()
         job = db.execute("""SELECT v.id,v.channel,v.meta,c.priority FROM videos v JOIN channels c ON c.url=v.channel
-                         WHERE status='pending' ORDER BY (misses>=?),priority DESC,v.rowid LIMIT 1""", (args.misses,)).fetchone()
-        if channel and (not job or channel[1] > job[3]):
+                         WHERE status='pending' ORDER BY (misses>=?),
+                         (SELECT count(*) FROM videos w WHERE w.channel=v.channel AND w.status!='pending'),
+                         priority DESC,v.rowid LIMIT 1""", (args.misses,)).fetchone()
+        if channel:
             try:
                 discover(db, *channel)
             except (OSError, subprocess.SubprocessError) as error:
@@ -289,6 +305,11 @@ def run(args, db):
         if not job:
             break
         vid, channel, raw, priority = job
+        handle = channel.rstrip("/").split("/")[-2] if "/" in channel else ""
+        if handle.startswith("@") and accepted[handle[1:].casefold()] >= args.per_creator:
+            with db:
+                db.execute("UPDATE videos SET status='creator_cap' WHERE channel=? AND status='pending'", (channel,))
+            continue
         result = None
         status = "unreadable"
         try:
@@ -296,8 +317,6 @@ def run(args, db):
                 data, path = reader.read(image)
                 if data is None:
                     status = path
-                    if path == "no_text_region":
-                        break
                     continue
                 if not data.get("confident"):
                     continue
@@ -314,7 +333,7 @@ def run(args, db):
                     status = "voice"
                 else:
                     n = len(body.split())
-                    formats = ["P"] if 35<=n<=115 and 2<=len(re.split(r"(?<=[.!?])\s+", body))<=5 else []
+                    formats = ["P"] if is_paragraph(body) else []
                     if 3<=n<=25 and len(re.split(r"(?<=[.!?])\s+", body))==1:
                         formats.append("L")
                     cut = data.get("split")
@@ -329,7 +348,7 @@ def run(args, db):
                                                   "https://www.youtube.com/shorts/" + vid))
                         meta.update({k: details[k] for k in ("view_count", "upload_date", "channel_id", "uploader_id")
                                      if details.get(k) is not None})
-                    creator = (meta.get("uploader_id") or meta.get("channel_id") or channel.split("/")[-2]).lstrip("@")
+                    creator = (handle if handle.startswith("@") else meta.get("uploader_id") or meta.get("channel_id") or handle).lstrip("@")
                     result = dict(id=hashlib.sha256(key.encode()).hexdigest()[:16], text=body, speaker=creator, creator=creator,
                                   source="YouTube Shorts", url="https://www.youtube.com/shorts/"+vid, views=meta.get("view_count"),
                                   surface=surface, upload_date=meta.get("upload_date"), scores=data["scores"], reader=path, formats=formats,
@@ -337,8 +356,13 @@ def run(args, db):
                                   mood=data.get("mood") if data.get("mood") in {"reflective","melancholic","calm resolve","defiant"} else "reflective",
                                   energy=data.get("energy") if type(data.get("energy")) in {int,float} and 0<=data["energy"]<=1 else .4, fit=4, likes=None,
                                   sites=None, state="candidate")
-                    status = "accepted"
-                    seen.add(key)
+                    identity = creator.casefold()
+                    if accepted[identity] >= args.per_creator:
+                        status, result = "creator_cap", None
+                    else:
+                        status = "accepted"
+                        accepted[identity] += 1
+                        seen.add(key)
                 break
         except (OSError, subprocess.SubprocessError) as error:
             status = "retry"
@@ -350,6 +374,12 @@ def run(args, db):
             else:
                 db.execute("UPDATE channels SET misses=misses+1 WHERE url=?", (channel,))
         export(db, bank, seed_handles)
+    identities = {h.lstrip("@").casefold() for h in seed_handles} | set(accepted)
+    stages = {}
+    for channel, status, count in db.execute("SELECT channel,status,count(*) FROM videos GROUP BY channel,status"):
+        stages.setdefault(channel or "imported", {})[status] = count
+    print(json.dumps({"per_channel_stages": stages, "per_creator_this_run": {h: accepted[h]-before[h] for h in sorted(identities)},
+                      "failed_listings": [url for url, in db.execute("SELECT url FROM channels WHERE done=-1")]}), flush=True)
 
 
 if __name__ == "__main__":

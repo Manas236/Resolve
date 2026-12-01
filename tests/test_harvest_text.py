@@ -8,6 +8,39 @@ from tools.harvest_text import clean, normalized, reserve_call, SCHEMA, Reader
 
 
 class HarvestTests(unittest.TestCase):
+    def test_seed_pages_share_quota_and_report_zero_yield(self):
+        import io
+        import json
+        import os
+        from contextlib import redirect_stdout
+        from tools import harvest_text as h
+        with tempfile.TemporaryDirectory() as tmp, sqlite3.connect(":memory:") as db:
+            root = Path(tmp)
+            seeds = root / "seeds.json"
+            seeds.write_text(json.dumps(["@one", "@two", "@empty"]))
+            args = SimpleNamespace(root=root, seeds=seeds, daily=0, interval=1, misses=5,
+                                   model="", per_creator=1)
+            def listing(*args):
+                target = args[-1]
+                if target.startswith("ytsearch") or "@empty" in target:
+                    return ""
+                prefix = "1" if "@one" in target else "2"
+                return "\n".join(json.dumps(dict(id=prefix*10+str(i), upload_date="20261201",
+                        view_count=9000, channel_id="alias")) for i in range(3))
+            def read(vid):
+                return dict(text=f"An existing fixture {vid}.", english=True, confident=True,
+                            scores=dict.fromkeys(h.AXES,5)), "fixture"
+            output = io.StringIO()
+            with patch.dict(os.environ, RESOLVE_GENRE_BANK=str(root / "bank.jsonl")), patch.object(
+                    h,"ytdlp",side_effect=listing), patch.object(h,"images",side_effect=lambda vid,root:
+                    [("thumbnail",vid)]), patch.object(h.Reader,"read",side_effect=read), redirect_stdout(output):
+                h.run(args,db)
+                result = json.loads(output.getvalue().splitlines()[-1])
+                self.assertEqual(result["per_creator_this_run"], {"one":1, "two":1, "empty":0})
+                h.run(args,db)
+                self.assertEqual(json.loads(output.getvalue().splitlines()[-1])["per_creator_this_run"],
+                                 {"one":0, "two":0, "empty":0})
+
     def test_literal_cleanup(self):
         self.assertEqual(clean("l cansee it .", ["I can see it."]), "I can see it.")
         self.assertEqual(clean("I might see it.", ["I can see it."]), "I might see it.")

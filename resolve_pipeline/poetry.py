@@ -12,7 +12,9 @@ SENTENCES = re.compile(r"(?<=[.!?])\s+")
 
 
 def reading_seconds(text, fmt):
-    low, high = (20, 45) if fmt == "P" else (10, 15)
+    if fmt == "P":
+        return max(20, len(text.split()) / 3.3 + 4)
+    low, high = 10, 15
     return min(high, max(low, len(text.split()) / 3.3 + 4))
 
 

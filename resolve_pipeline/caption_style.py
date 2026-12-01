@@ -143,7 +143,7 @@ def paragraph_layout(text):
                 lines[-1] += " " + word
                 width += _POPPINS_ADVANCES[" "] + advance
         else:
-            if len(lines) <= (12 if len(words) > 75 else 8):
+            if len(lines) <= (max(12, 840 // size) if len(words) > 75 else 8):
                 return size, lines
     raise ValueError("Paragraph exceeds the frame width.")
 

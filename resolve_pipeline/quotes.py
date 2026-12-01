@@ -2,6 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 import json
+import re
 
 
 @lru_cache(maxsize=1)
@@ -53,22 +54,29 @@ def check_cap(rows, states):
         raise ValueError("This change exceeds the 15% active creator limit.")
 
 
-def select_genre(format_id, excluded, speakers, states):
-    import re
+def is_paragraph(text):
+    return len(text.split()) >= 26 or bool(re.search(r"[.!?]\s+\S", text.strip()))
+
+
+def genre_choices(format_id, excluded, speakers, states, rows):
     choices = []
-    for q in genre_catalog().values():
+    for q in rows.values():
         if (states.get(q["id"]) not in {"active", "pinned"} or format_id not in q["formats"]
                 or q["id"] in excluded or q["creator"] in speakers):
             continue
         body = q["text"]
-        if format_id == "P" and not (35 <= len(body.split()) <= 115 and
-                                      2 <= len(re.split(r"(?<=[.!?])\s+", body.strip())) <= 5):
+        if format_id == "P" and not is_paragraph(body):
             continue
         cut = q.get("split") if format_id == "F4" else None
         if format_id == "F4" and not (isinstance(cut, int) and 0 < cut < len(body)
                                       and (body[cut].isspace() or body[cut-1].isspace())):
             continue
         choices.append({**q, "hook": body[:cut].rstrip(), "lines": [body[cut:].lstrip()] if cut else []})
+    return sorted(choices, key=lambda q: (states[q["id"]] == "pinned", q.get("views") or 0, q["id"]), reverse=True)
+
+
+def select_genre(format_id, excluded, speakers, states):
+    choices = genre_choices(format_id, excluded, speakers, states, genre_catalog())
     if not choices:
         raise ValueError(f"No approved {format_id} creator text meets the format and rotation rules.")
-    return max(choices, key=lambda q: (states[q["id"]] == "pinned", q.get("views") or 0, q["id"]))
+    return choices[0]
