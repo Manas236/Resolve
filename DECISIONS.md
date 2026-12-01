@@ -1,6 +1,14 @@
 # Resolve decisions
 
-## 1 December creator and sample gates
+## 1 December follow-up — samples, posting and reading time
+
+Allow approvals during bank building regardless of creator share. Six P/L/F4 samples require six distinct approved creators. Fifteen approved creators and a maximum 20% share apply when reserving the daily batch and posting. Previous share rules for approval clicks and sample gates are superseded.
+
+Twenty to twenty-five seconds is standard. Above 25 seconds, editorial approval represents the operator’s judgment of the writing, and the matched song must score within 0.25 on the existing mood and energy distance. Above 35 seconds, require the per-text long approval. Pending-candidate scores order Review only. Gemini judges the supplied words without rewriting them. A local fallback remains visible during scoring and on failure.
+
+Use YouTube-first acquisition on the office PC. Anonymous Instagram is best effort. Save failures and continue without credentials. A combined extractor login/rate-limit error is reported as ambiguous because it does not establish which condition applied.
+
+## Historical 1 December creator and sample gates
 
 Keep individual text approval local. The office batch requires 15 approved creators and a maximum 20% share. Inspect exact text IDs, approved natural splits and recent creators together before rendering. Seed pages are discovery leads only. Bootstrap approvals one per creator. At 60 approvals retain the earlier 15% addition limit. Recheck approval before encoding the reserved text. A pinned Instagram post contributes a candidate only after reading the original on the Windows PC. Keep fetched text out of Git. List discovery evidence in research/creator-discovery.md. Keep Meta dry-run enabled.
 

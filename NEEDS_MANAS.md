@@ -23,13 +23,19 @@ py -3.11 -m venv "$r\ocr"; if ($LASTEXITCODE) { throw 'OCR venv failed' }; & $oc
 & $py -m tools.pc_acquisition local --state $state --output "$r\library.zip"; if ($LASTEXITCODE) { throw 'Library incomplete. Inspect library.discovery.json and inventory counts.' }
 ```
 
-4. Run the harvester in the foreground through its final report. Record per-creator yields including zeros. It resumes from the existing checkpoint. GEMINI_API_KEY in .env enables vision scoring, with local OCR fallback.
+4. Run the harvester in the foreground through its final report. Record per-creator yields including zeros. It resumes from the existing checkpoint. The office run processes YouTube first. Anonymous Instagram requests can hit a login wall or rate limit even for public posts. The harvester records the affected seed, continues, and retries on a later invocation. Continue to Review with the YouTube candidates. No Instagram session is required. Inspect the per-creator reasons in the report below. GEMINI_API_KEY in .env enables vision scoring, with local OCR fallback.
 
 ```powershell
 & $ocr -u -m tools.harvest_text --root $r --seeds tools/harvest_seeds.json --posts tools/harvest_posts.json --per-creator 8 | Tee-Object -FilePath "$r\harvest.log"; if ($LASTEXITCODE) { throw 'Text harvest failed' }
 ```
 
-5. Start Review in a separate process, then sign in. Under Creator text Review approve at least one text from each of 15 distinct creators, with at most 20% from any one. Include two unused P, two unused L and two F4 with a genuine turn at the displayed split. Choose six different creators for those six texts to simplify rotation. Review reports remaining approvals, shares, format counts and recent-history conflicts. Human approval is the only manual editorial step.
+Read the finished run report from the same session.
+
+```powershell
+Get-Content -Raw (Join-Path $r 'harvest-report.json')
+```
+
+5. Start Review in a separate process, then sign in. Under Creator text Review, inspect the highest-ranked pending candidates first. Each shows an estimate, a score and a reason. Gemini runs in the background when configured; refresh Review to see the results. Approve two P, two L and two F4 from six distinct creators. Check both F4 beats and each source. Standard samples run 20–25 seconds. Above 25 seconds, approve only writing worth the extra reading time; the renderer requires a close music match. Above 35 seconds, use **Approve this text as long** to authorize that individual text. Sample readiness and production progress are separate panels. Daily rendering and posting require 15 approved creators with each share at or below 20%. Leave Meta dry-run enabled. For a separate F1 sample batch, import speech sources from different speakers and include the speaker or creator in each manifest. The six text samples require no speech source.
 
 ```powershell
 if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) { throw 'Close the existing dashboard before restarting' }; $dash=Start-Process -PassThru -FilePath $py -ArgumentList ('-m resolve_pipeline.dashboard research/m0_server_results.json --zone Asia/Kolkata --state "'+$state+'"') -WorkingDirectory (Get-Location).Path; for ($n=0;$n -lt 60;$n++) { if ($dash.HasExited) { throw 'Dashboard exited' }; if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) { break }; Start-Sleep -Seconds 1 }; if ($n -eq 60) { throw 'Dashboard startup timed out' }; Start-Process 'http://127.0.0.1:8765/review'

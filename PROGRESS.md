@@ -1,6 +1,16 @@
 # Resolve progress
 
-## 1 December office failure
+## 1 December follow-up after 0e9871b5
+
+The old sample command required the whole production bank and allowed a creator to return in slot six. Samples now plan one approved creator per text reel across the entire batch. The daily reservation and scheduler enforce the production bank independently, including dry runs and pending deliveries. Review reports both gates.
+
+Reading time, the Review estimate and encoder use the same 198 words/minute model plus four seconds, with a twenty-second floor. The planner tries standard-duration texts first. Extended samples reserve distinct mood-matched songs. Long approval belongs to the individual quote and the encoder checks it again. Review ranks pending copy, presents the reason and preserves manual approval.
+
+The previous harvester printed checkpoint totals without distinguishing today's rejected posts from earlier work. It now processes YouTube first, defers anonymous Instagram failures, and atomically writes per-creator yields, current reasons and checkpoint counts to harvest-report.json. Windows results and live Gemini scores require the office environment.
+
+Local regression: 119 tests ran, 117 passed and two opt-in tests skipped. Six real FFmpeg samples used six approved creators, distinct measured media and standard paragraph timing. Tests also cover explicit long approval at selection and encoding, song compatibility, identification of two F1 speakers, Gemini response validation and fallback, and an Instagram login-wall fixture that preserves the YouTube candidate and writes the reason to disk.
+
+## Historical 1 December office failure
 
 The shipped seed list contained only @yanoborn2. A successful channel received priority 3 ahead of the only exploratory search. Fetch failures and format rejections on the PC cannot be reconstructed from Git. Discovery now covers 15 YouTube pages and 15 distinct Instagram creators with individually sourced post links and public play counts, lists bounded channel pages first, balances processing by attempts, limits accepted candidates per creator and reports cumulative yields including zeros. Previously format-rejected jobs are retried once. Multi-sentence paragraphs and passages of 26+ words fit dynamically and receive full reading time. Review shows cumulative creator shares. The harvest log also breaks out this run’s yield, failed listings and per-channel rejection stages.
 
