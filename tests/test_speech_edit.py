@@ -12,9 +12,9 @@ class SpeechEditTests(unittest.TestCase):
                  Cue(25000, 36000, "Again."), Cue(36000, 50000, "unfinished")]
         spans = {(p.clip_start_ms, p.clip_end_ms) for p in candidates(words)}
         self.assertEqual(spans, {(0, 25000), (10000, 36000)})
-        with patch("resolve_pipeline.speech_edit.gemini_json", return_value={"index": 1, "mood": "defiant"}):
+        with patch("resolve_pipeline.speech_edit.gemini_json", return_value={"index": 0, "mood": "defiant"}):
             passage, meta = select_passage(words, np.ones(50), "fixture", sample_rate=1)
-        self.assertIn((passage.clip_start_ms, passage.clip_end_ms), spans)
+        self.assertEqual((passage.clip_start_ms, passage.clip_end_ms), (0,25000))
         self.assertEqual(relative_words(passage)[0].start_ms, 0)
         self.assertEqual(meta["mood"], "defiant")
         with self.assertRaisesRegex(ValueError, "20–35"):

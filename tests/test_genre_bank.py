@@ -7,14 +7,15 @@ from resolve_pipeline.caption_style import quiet_ass
 
 class GenreBankTests(unittest.TestCase):
     def test_threshold_and_approval(self):
-        rows = {i: {"creator": str(i % 7), "id": i} for i in range(60)}
-        states = dict.fromkeys(rows, "active")
-        quotes.check_cap(rows, states)
-        rows[59]["creator"] = "0"
-        with self.assertRaises(ValueError):
-            quotes.check_cap(rows, states)
-        states[59] = "retired"
-        quotes.check_cap(rows, states)
+        rows = {i: {"creator": str(i), "id": i} for i in range(15)}
+        states = dict.fromkeys(rows,"active")
+        self.assertFalse(quotes.production_bank(rows,states)[1])
+        states[14] = "retired"
+        self.assertTrue(quotes.production_bank(rows,states)[1])
+        for i in range(15,20):
+            rows[i] = {"creator":"0","id":i}
+            states[i] = "long"
+        self.assertIn("exceeds 20%", " ".join(quotes.production_bank(rows,states)[1]))
 
     def test_candidate_and_recent_creator_excluded(self):
         row = dict(id="1", creator="one", text="A fixture.", formats=["L"])
@@ -32,7 +33,10 @@ class GenreBankTests(unittest.TestCase):
             text = "Read this. " + " ".join(["fixture"]*(words-3)) + " carefully."
             row = dict(id="fixture",creator="one",text=text,formats=["P"])
             with patch.object(quotes,"genre_catalog",return_value={"fixture":row}):
-                chosen = quotes.select_genre("P",[],[],{"fixture":"active"})
+                if reading_seconds(text,"P") > 35:
+                    with self.assertRaises(ValueError):
+                        quotes.select_genre("P",[],[],{"fixture":"active"})
+                chosen = quotes.select_genre("P",[],[],{"fixture":"long"})
                 self.assertEqual(chosen["hook"],text)
                 size, lines = paragraph_layout(text)
                 self.assertGreater(size, 0)

@@ -52,7 +52,8 @@ def select_passage(words, samples, key="", sample_rate=16000):
     options = sorted(candidates(words, energy), key=lambda p: (p.energy, len(p.words)), reverse=True)
     if not options:
         raise ValueError("Speech has no complete sentence-bounded passage lasting 20–35 seconds.")
-    shortlist = options[:16]
+    standard = [p for p in options if p.clip_end_ms-p.clip_start_ms <= 25000]
+    shortlist = (standard or options)[:16]
     mood, intensity = "calm resolve", min(1, shortlist[0].energy * 5)
     selected, reason = shortlist[0], "Highest speech RMS among complete 20–35s passages."
     if key:
@@ -65,7 +66,7 @@ def select_passage(words, samples, key="", sample_rate=16000):
             mood = data["mood"] if data.get("mood") in MOODS else mood
             if type(data.get("energy")) in (int, float) and 0 <= data["energy"] <= 1:
                 intensity = data["energy"]
-    return selected, {"mood": mood, "energy": round(intensity, 3), "passage_reason": reason}
+    return selected, {"extended": selected.clip_end_ms-selected.clip_start_ms > 25000, "mood": mood, "energy": round(intensity, 3), "passage_reason": reason}
 
 
 def decode_speech(path, limit=None):

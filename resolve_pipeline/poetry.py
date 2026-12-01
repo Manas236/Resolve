@@ -12,10 +12,9 @@ SENTENCES = re.compile(r"(?<=[.!?])\s+")
 
 
 def reading_seconds(text, fmt):
-    if fmt == "P":
-        return max(20, len(text.split()) / 3.3 + 4)
-    low, high = 10, 15
-    return min(high, max(low, len(text.split()) / 3.3 + 4))
+    # 198 words/minute plus four seconds to orient and finish reading.
+    return max(20.0, len(text.split()) / 3.3 + 4.0)
+
 
 
 def validate_piece(text, fmt):

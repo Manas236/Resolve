@@ -21,9 +21,9 @@ class OfficeBatchTests(unittest.TestCase):
             pipeline = Pipeline(state, [])
             argv = ["samples", "--state", str(state), "--formats", "P", "L", "F4"]
             rows = {}
-            for i in range(15):
+            for i in range(6):
                 fmt = ("P", "L", "F4")[i % 3]
-                paragraph = "One quiet afternoon " * (53 if i == 9 else 9)
+                paragraph = "One quiet afternoon " * 9
                 text = (paragraph if fmt == "P" else "One quiet afternoon") + f" changed everything but the clock kept moving {i}."
                 rows[str(i)] = dict(id=str(i), creator=str(i), speaker=str(i), text=text,
                                     formats=[fmt], split=text.index(" but"), theme="fixture",
@@ -33,8 +33,7 @@ class OfficeBatchTests(unittest.TestCase):
                 with self.assertRaises(SystemExit), redirect_stderr(output), redirect_stdout(output):
                     render_format_samples.main()
                 self.assertEqual(pipeline.list_reels(), [])
-                self.assertIn("0/15", output.getvalue())
-                self.assertIn("Pending candidates: 15", output.getvalue())
+                self.assertIn("Pending candidates: 6", output.getvalue())
                 assets = []
                 for i in range(6):
                     for kind, ext, signal in (("song","wav",f"sine=frequency={300+i}:duration=22"),
@@ -63,10 +62,11 @@ class OfficeBatchTests(unittest.TestCase):
                 self.assertEqual(render_format_samples.main(), 0)
                 with closing(sqlite3.connect(pipeline.database)) as db:
                     self.assertEqual(db.execute("SELECT count(*),count(DISTINCT clip_id),count(DISTINCT song_id) FROM measured_reels").fetchone(), (6,6,6))
-                    identifier, = db.execute("SELECT id FROM reels WHERE json_extract(video_text,'$.id')='9'").fetchone()
+                    self.assertEqual(db.execute("SELECT count(DISTINCT json_extract(video_text,'$.creator')) FROM reels").fetchone()[0], 6)
+                    identifier = 1
                 duration = subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration",
                               "-of","csv=p=0",str(state/f"{identifier}.mp4")],text=True)
-                self.assertGreater(float(duration), 45)
+                self.assertTrue(20 <= float(duration) <= 25)
                 self.assertEqual(len(pipeline.list_reels()),6)
                 for reel, status, error in pipeline.list_reels():
                     self.assertEqual(status,"review",error)

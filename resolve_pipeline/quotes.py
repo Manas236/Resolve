@@ -3,6 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 import json
 import re
+from .poetry import reading_seconds
 
 
 @lru_cache(maxsize=1)
@@ -47,11 +48,18 @@ def genre_catalog():
     return rows
 
 
-def check_cap(rows, states):
+APPROVED = {"active", "pinned", "long"}
+
+
+def production_bank(rows, states):
     from collections import Counter
-    creators = [q["creator"] for q in rows.values() if states.get(q["id"]) in {"active", "pinned"}]
-    if len(creators) >= 60 and max(Counter(creators).values()) * 100 > 15 * len(creators):
-        raise ValueError("This change exceeds the 15% active creator limit.")
+    shares = Counter(q["creator"] for q in rows.values() if states.get(q["id"]) in APPROVED)
+    total = sum(shares.values())
+    issues = []
+    if len(shares) < 15:
+        issues.append(f"Approved creators {len(shares)}/15, need {15-len(shares)} more.")
+    issues.extend(f"@{name}: {count}/{total} exceeds 20%." for name,count in sorted(shares.items()) if 5*count > total)
+    return shares, issues
 
 
 def is_paragraph(text):
@@ -61,18 +69,20 @@ def is_paragraph(text):
 def genre_choices(format_id, excluded, speakers, states, rows):
     choices = []
     for q in rows.values():
-        if (states.get(q["id"]) not in {"active", "pinned"} or format_id not in q["formats"]
+        if (states.get(q["id"]) not in APPROVED or format_id not in q["formats"]
                 or q["id"] in excluded or q["creator"] in speakers):
             continue
         body = q["text"]
+        if reading_seconds(body, format_id) > 35 and states[q["id"]] != "long":
+            continue
         if format_id == "P" and not is_paragraph(body):
             continue
         cut = q.get("split") if format_id == "F4" else None
         if format_id == "F4" and not (isinstance(cut, int) and 0 < cut < len(body)
                                       and (body[cut].isspace() or body[cut-1].isspace())):
             continue
-        choices.append({**q, "hook": body[:cut].rstrip(), "lines": [body[cut:].lstrip()] if cut else []})
-    return sorted(choices, key=lambda q: (states[q["id"]] == "pinned", q.get("views") or 0, q["id"]), reverse=True)
+        choices.append({**q, "long_approved": states[q["id"]] == "long", "hook": body[:cut].rstrip(), "lines": [body[cut:].lstrip()] if cut else []})
+    return sorted(choices, key=lambda q: (reading_seconds(q["text"],format_id) <= 25, states[q["id"]] == "pinned", q.get("views") or 0, q["id"]), reverse=True)
 
 
 def select_genre(format_id, excluded, speakers, states):

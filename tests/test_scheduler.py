@@ -5,6 +5,7 @@ from random import Random
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from resolve_pipeline.control import Pipeline
 from resolve_pipeline.posting import Receipt, MetaPublisher
@@ -26,9 +27,17 @@ class RecordingPublisher:
 
 
 class SchedulerTests(unittest.TestCase):
+    def setUp(self):
+        self.bank = {str(i):dict(id=str(i),creator=str(i)) for i in range(15)}
+        gate = patch("resolve_pipeline.quotes.genre_catalog",return_value=self.bank)
+        gate.start()
+        self.addCleanup(gate.stop)
+
     def test_mode_slots_and_crash_after_dispatch(self):
         with TemporaryDirectory() as directory:
             pipeline = Pipeline(Path(directory), [Path(directory) / "source.mp4"])
+            for identifier in self.bank:
+                pipeline.set_quote_state(identifier,"active")
             with closing(sqlite3.connect(pipeline.database)) as db, db:
                 db.executemany("INSERT INTO reels(source,status,production) VALUES (?, 'review', 1)", [("source",)] * 5)
             pipeline.review(1, "approved")
@@ -59,6 +68,8 @@ class SchedulerTests(unittest.TestCase):
     def test_dry_run_does_not_reserve_live_slot(self):
         with TemporaryDirectory() as directory:
             pipeline = Pipeline(Path(directory), [Path(directory) / "source.mp4"])
+            for identifier in self.bank:
+                pipeline.set_quote_state(identifier,"active")
             with closing(sqlite3.connect(pipeline.database)) as db, db:
                 db.execute("INSERT INTO reels(source,status,production) VALUES ('source', 'review', 1)")
             pipeline.telegram_review("approve", 1, "approve")

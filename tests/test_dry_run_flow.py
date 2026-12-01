@@ -53,10 +53,14 @@ class DryRunFlowTest(unittest.TestCase):
             self.assertFalse(import_bundle(pipeline, bundle))
             fixture = dict(id="test-only", creator="fixture", speaker="fixture", formats=["L"],
                            text="An existing fixture sentence.", mood="reflective", energy=.4, theme="fixture")
-            bank = patch("resolve_pipeline.quotes.genre_catalog", return_value={fixture["id"]: fixture})
+            fixtures = {str(i):dict(fixture,id=str(i),creator=str(i)) for i in range(15)}
+            bank = patch("resolve_pipeline.quotes.genre_catalog", return_value=fixtures)
             bank.start()
             self.addCleanup(bank.stop)
-            pipeline.set_quote_state(fixture["id"], "active")
+            with self.assertRaisesRegex(ValueError,"Production bank"):
+                pipeline.enqueue(1,"L",production_only=True,production_day="2026-11-22")
+            for ident in fixtures:
+                pipeline.set_quote_state(ident, "active")
             reel_id, = pipeline.enqueue(1, "L", production_only=True, production_day="2026-11-22")
             self.assertEqual(pipeline.enqueue(1, "L", production_only=True, production_day="2026-11-22"), [])
             pipeline._render(reel_id)
@@ -65,6 +69,9 @@ class DryRunFlowTest(unittest.TestCase):
             self.assertEqual(pipeline.list_reels(), [(reel_id, "review", None)])
             self.assertEqual(runner.tick(now), [])
             self.assertTrue(pipeline.telegram_review("dry-run-review", reel_id, "approve"))
+            pipeline.set_quote_state("0","retired")
+            self.assertEqual(runner.tick(now), [])
+            pipeline.set_quote_state("0","active")
             self.assertEqual([(platform, status) for _, platform, status in runner.tick(now)],
                              [("facebook", "dry_run"), ("instagram", "dry_run")])
             self.assertEqual(runner.tick(now), [])

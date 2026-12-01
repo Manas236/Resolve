@@ -84,20 +84,10 @@ class Pipeline:
             return dict(db.execute("SELECT id,state FROM quote_state"))
 
     def set_quote_state(self, identifier, state):
-        if identifier not in quotes.genre_catalog() or state not in {"pinned", "retired", "active"}:
+        if identifier not in quotes.genre_catalog() or state not in quotes.APPROVED | {"retired"}:
             raise ValueError("Unknown quote or state.")
         with self.render_lock, closing(sqlite3.connect(self.database)) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            states = dict(db.execute("SELECT id,state FROM quote_state"))
-            rows = quotes.genre_catalog()
-            if state != "retired" and states.get(identifier) not in {"active", "pinned"}:
-                creator = rows[identifier]["creator"]
-                active = [q for q in rows.values() if states.get(q["id"]) in {"active","pinned"}]
-                count = 1 + sum(q["creator"] == creator for q in active)
-                total = len(active) + 1
-                limit = .15 if total >= 60 else .20
-                if count > max(1, int(total * limit)):
-                    raise ValueError(f"@{creator} would have {count}/{total} approvals. Approve other creators first.")
             db.execute("INSERT OR REPLACE INTO quote_state VALUES (?,?)", (identifier, state))
 
     def sites(self):
@@ -279,7 +269,7 @@ class Pipeline:
                 states = dict(db.execute("SELECT id,state FROM quote_state"))
                 if planned_text:
                     current = quotes.genre_catalog().get(planned_text["id"])
-                    choices = quotes.genre_choices(format_id, used, recent, states, {current["id"]: current} if current else {})
+                    choices = quotes.genre_choices(format_id, (), (), states, {current["id"]: current} if current else {})
                     if not choices:
                         raise ValueError(f"Reserved {format_id} text is no longer approved or eligible.")
                     text = choices[0]
@@ -381,6 +371,9 @@ class Pipeline:
                 if not any(weights):
                     raise ValueError("Import a speech source or enable another available production format.")
             if production_day:
+                _, issues = quotes.production_bank(quotes.genre_catalog(), dict(db.execute("SELECT id,state FROM quote_state")))
+                if issues:
+                    raise ValueError("Production bank: " + " ".join(issues))
                 db.execute("CREATE TABLE IF NOT EXISTS daily_render(day TEXT PRIMARY KEY)")
                 if not db.execute("INSERT OR IGNORE INTO daily_render VALUES(?)",
                                   (production_day,)).rowcount:
@@ -449,13 +442,13 @@ class Pipeline:
                   if tags else "No clip in this library has mood tags yet; retained the queued training clip.")
         return identifier, Path(name), segment_starts([meta])[0] if meta else 0, reason
 
-    def _match_song(self, db, reel_id, speech, production):
+    def song_options(self, db, production):
         rows = db.execute("""SELECT library.id,library.path,imported_media.metadata FROM library
                              LEFT JOIN imported_media USING(path)
                              WHERE library.kind='song' AND retired=0
-                             AND library.id NOT IN (SELECT song_id FROM measured_reels ORDER BY reel_id DESC LIMIT 5) AND (?=0 OR metadata IS NOT NULL)
+                             AND (?=0 OR metadata IS NOT NULL)
                              ORDER BY pinned DESC,id""", (int(production),)).fetchall()
-        matches = []
+        options = []
         for asset_id, name, raw in rows:
             path = Path(name)
             metadata = json.loads(raw) if raw else {}
@@ -473,9 +466,21 @@ class Pipeline:
                                    (name, fingerprint, json.dumps(tags)))
             except (OSError, subprocess.SubprocessError, ValueError):
                 continue
-            matches.append((music_distance(speech, tags), asset_id, path, title, metadata, tags))
+            options.append((asset_id,path,title,metadata,tags))
+        return options
+
+    def _match_song(self, db, reel_id, speech, production, reserved=None):
+        recent = {i for i, in db.execute("SELECT song_id FROM measured_reels ORDER BY reel_id DESC LIMIT 5")}
+        matches = []
+        for option in self.song_options(db, production):
+            asset_id = option[0]
+            if asset_id in recent or (reserved is not None and asset_id != reserved):
+                continue
+            distance = music_distance(speech, option[-1])
+            if not speech.get("extended") or distance <= .25:
+                matches.append((distance, *option))
         if not matches:
-            raise ValueError("No usable song could be matched to the speech.")
+            raise ValueError("No close mood and energy match for this extended reel." if speech.get("extended") else "No usable song could be matched to the speech.")
         distance, asset_id, path, title, metadata, tags = min(matches, key=lambda row: row[0])
         decision = speech | {"song": title, "song_tags": tags, "distance": round(distance, 3),
                              "reason": "Closest available song by editorial mood and measured energy."}
@@ -527,8 +532,9 @@ class Pipeline:
                     if format_id == "F1":
                         voice = db.execute("""SELECT library.path,metadata FROM library LEFT JOIN imported_media
                             USING(path) WHERE library.kind='speech' AND retired=0 AND (?=0 OR metadata IS NOT NULL)
-                            ORDER BY metadata IS NOT NULL DESC,pinned DESC,id LIMIT 1""",
-                                           (int(production),)).fetchone()
+                            AND (? IS NULL OR library.path=?) ORDER BY metadata IS NOT NULL DESC,pinned DESC,id LIMIT 1""",
+                                           (int(production), (planned_text or {}).get("speech_source"),
+                                            (planned_text or {}).get("speech_source"))).fetchone()
                         if not voice:
                             raise NoSpeech("F1 skipped: add a separate speech source.")
                         starts = segment_starts([imported[source], imported[song[0]]]) if production else (0, 0, 0)
@@ -536,7 +542,8 @@ class Pipeline:
                             nonlocal clip
                             clip_id, video, start, reason = self._match_footage(db, mood, production, source)
                             clip = (clip_id,)
-                            path, offset = self._match_song(db, reel_id, mood | {"footage_reason": reason}, production)
+                            path, offset = self._match_song(db, reel_id, mood | {"footage_reason": reason}, production,
+                                                           (planned_text or {}).get("reserved_song"))
                             with db:
                                 db.execute("UPDATE reels SET source=? WHERE id=?", (str(video), reel_id))
                             return path, offset, video, start
@@ -545,11 +552,13 @@ class Pipeline:
                                           select_music=select_music, **styling)
                         song_id = db.execute("SELECT song_id FROM reels WHERE id=?", (reel_id,)).fetchone()[0]
                     elif format_id in {"P", "L", "F4"} and styling:
-                        mood = {"mood": video_text["mood"], "energy": video_text["energy"],
+                        from .poetry import reading_seconds
+                        mood = {"extended": reading_seconds(video_text["text"], format_id) > 25, "mood": video_text["mood"], "energy": video_text["energy"],
                                 "passage_reason": video_text["theme"]}
                         clip_id, video, start, reason = self._match_footage(db, mood, production, source)
                         clip = (clip_id,)
-                        path, offset = self._match_song(db, reel_id, mood | {"footage_reason": reason}, production)
+                        path, offset = self._match_song(db, reel_id, mood | {"footage_reason": reason}, production,
+                                                       (planned_text or {}).get("reserved_song"))
                         with db:
                             db.execute("UPDATE reels SET source=? WHERE id=?", (str(video), reel_id))
                         self.reel_builder(video, path, args[2], format_id, starts=(start, offset, 0), **styling)

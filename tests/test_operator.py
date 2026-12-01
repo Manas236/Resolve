@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from resolve_pipeline.control import Pipeline
 from resolve_pipeline.operator import build_services, run_iteration
@@ -22,6 +23,13 @@ class OperatorTests(unittest.TestCase):
             self.assertIsNone(bot)
             now = datetime(2026, 11, 22, 18, tzinfo=timezone.utc)
             logger = logging.getLogger("resolve.operator-test")
+            self.assertEqual(scheduler.tick(now), [])
+            bank = {str(i):dict(id=str(i),creator=str(i)) for i in range(15)}
+            catalog = patch("resolve_pipeline.quotes.genre_catalog", return_value=bank)
+            catalog.start()
+            self.addCleanup(catalog.stop)
+            for identifier in bank:
+                pipeline.set_quote_state(identifier, "active")
             with self.assertLogs(logger, level="INFO") as capture:
                 self.assertEqual(run_iteration(scheduler, bot, offset=0, now=now, logger=logger), 0)
             self.assertEqual(len(capture.output), 2)

@@ -113,7 +113,9 @@ class Scheduler:
                 self.pipeline.log_action("refresh:" + name, result)
                 if result != "completed":
                     self._notify_failure(f"Resolve {name} refresh failed ({result}).")
-        if not self.publishers:
+        from .quotes import genre_catalog, production_bank
+        _, bank_issues = production_bank(genre_catalog(), self.pipeline.quote_states())
+        if bank_issues or not self.publishers:
             return []
         instant = now.astimezone(timezone.utc)
         local = now.astimezone(self.zone)
@@ -133,6 +135,9 @@ class Scheduler:
                 continue
             with closing(self._db()) as db, db:
                 db.execute("BEGIN IMMEDIATE")
+                _, issues = production_bank(genre_catalog(), dict(db.execute("SELECT id,state FROM quote_state")))
+                if issues:
+                    continue
                 mode = db.execute("SELECT value FROM settings WHERE name='mode'").fetchone()
                 started = db.execute("SELECT started FROM scheduler_start").fetchone()[0]
                 approval_required = (mode != ("auto",)

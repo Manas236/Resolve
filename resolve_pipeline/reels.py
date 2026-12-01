@@ -42,17 +42,20 @@ def render_reel(
     song_start: float = 0,
     duration: float = 22,
     text_lines: Sequence[str] = (),
+    long_approved: bool = False,
     caption_preset: str | None = None,
 ) -> None:
     """Burn in clip-relative captions and mix local files into a vertical MP4."""
     quiet = format_id in {"P", "L", "F1", "F4"}
     if format_id in {"P", "L", "F4"}:
         duration = reading_seconds(" ".join([hook, *text_lines]), format_id)
+        if duration > 35 and not long_approved:
+            raise ValueError("Approve this text as long before rendering beyond 35 seconds.")
     if format_id not in {"F1", "F2", "F3", "F4", "P", "L"}:
         raise ValueError("Use format F1, F2, F3 or F4")
     if not all(math.isfinite(value) and value >= 0 for value in (video_start, song_start, duration)):
         raise ValueError("Invalid render interval")
-    if not (10 if quiet else 20) <= duration <= (math.inf if format_id == "P" else 35 if quiet else 25) or format_id == "F1" and duration < 20:
+    if not (10 if quiet else 20) <= duration <= (math.inf if format_id in {"P","L","F4"} else 35 if quiet else 25) or format_id == "F1" and duration < 20:
         raise ValueError("F1 reels must last 20–35 seconds; other formats last 20–25 seconds")
     if not hook.strip() and format_id != "F1":
         raise ValueError("Hook text is required")
@@ -230,7 +233,8 @@ class LocalReelBuilder:
             render_reel(video, song, destination, format_id=format_id, hook=video_text["hook"] if video_text else self.hook,
                         speaker=(video_text or {}).get("speaker", ""), quote=self.quote, words=words, voiceover=voiceover, duration=duration,
                         video_start=starts[0], song_start=starts[1],
-                        text_lines=video_text["lines"] if video_text else (), caption_preset=caption_preset)
+                        text_lines=video_text["lines"] if video_text else (), caption_preset=caption_preset,
+                        long_approved=(video_text or {}).get("long_approved") is True)
 
 
 def configured_builder(settings, *, hook=None, quote="", voice_script="", whisper_model=None, piper_model=None):
