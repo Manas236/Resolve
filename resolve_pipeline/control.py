@@ -89,7 +89,15 @@ class Pipeline:
         with self.render_lock, closing(sqlite3.connect(self.database)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             states = dict(db.execute("SELECT id,state FROM quote_state"))
-            quotes.check_cap(quotes.genre_catalog(), states | {identifier: state})
+            rows = quotes.genre_catalog()
+            if state != "retired" and states.get(identifier) not in {"active", "pinned"}:
+                creator = rows[identifier]["creator"]
+                active = [q for q in rows.values() if states.get(q["id"]) in {"active","pinned"}]
+                count = 1 + sum(q["creator"] == creator for q in active)
+                total = len(active) + 1
+                limit = .15 if total >= 60 else .20
+                if count > max(1, int(total * limit)):
+                    raise ValueError(f"@{creator} would have {count}/{total} approvals. Approve other creators first.")
             db.execute("INSERT OR REPLACE INTO quote_state VALUES (?,?)", (identifier, state))
 
     def sites(self):
@@ -260,15 +268,23 @@ class Pipeline:
                 used[key] = max(identifier, used.get(key, 0))
         return used
 
-    def _reserve_video_text(self, db, reel_id, format_id, context):
+    def _reserve_video_text(self, db, reel_id, format_id, context, planned_text=None):
         if format_id in {"P", "L", "F4"}:
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 history = [json.loads(raw or "{}") for raw, in db.execute(
                     "SELECT video_text FROM reels WHERE id!=? AND status NOT IN ('queued','skipped','failed') ORDER BY id DESC LIMIT 200", (reel_id,))]
-                text = quotes.select_genre(format_id, {q.get("id") for q in history},
-                                     {q.get("creator") for q in history[:4]},
-                                     dict(db.execute("SELECT id,state FROM quote_state")))
+                used = {q.get("id") for q in history}
+                recent = {q.get("creator") for q in history[:4]}
+                states = dict(db.execute("SELECT id,state FROM quote_state"))
+                if planned_text:
+                    current = quotes.genre_catalog().get(planned_text["id"])
+                    choices = quotes.genre_choices(format_id, used, recent, states, {current["id"]: current} if current else {})
+                    if not choices:
+                        raise ValueError(f"Reserved {format_id} text is no longer approved or eligible.")
+                    text = choices[0]
+                else:
+                    text = quotes.select_genre(format_id, used, recent, states)
                 db.execute("UPDATE reels SET video_text=? WHERE id=?", (json.dumps(text), reel_id))
             return text
         hook = getattr(self.reel_builder, "hook", "")
@@ -369,6 +385,13 @@ class Pipeline:
                 if not db.execute("INSERT OR IGNORE INTO daily_render VALUES(?)",
                                   (production_day,)).rowcount:
                     return []
+            clip_history = dict(db.execute("SELECT source,max(id) FROM reels GROUP BY source"))
+            song_history = dict(db.execute("SELECT song_id,max(id) FROM reels GROUP BY song_id"))
+            # Keep verified assets ahead of preview files. Within each pool, reserve
+            # the least recently assigned first, including queued and failed rows.
+            assets.sort(key=lambda row: (row[1] not in trusted, clip_history.get(row[1], 0)))
+            if songs:
+                songs.sort(key=lambda row: (row[2] not in music, song_history.get(row[0], 0)))
             ids = []
             for offset in range(count):
                 selected = format_id
@@ -462,7 +485,7 @@ class Pipeline:
         offset = segment_starts([metadata])[0] if metadata else 0
         return path, offset
 
-    def _render(self, reel_id):
+    def _render(self, reel_id, planned_text=None):
         with closing(sqlite3.connect(self.database)) as db:
             with db:
                 row = db.execute(
@@ -497,7 +520,7 @@ class Pipeline:
                         if format_id in {"L", "P", "F4"}:
                             video_text = None
                         if video_text is None:
-                            video_text = self._reserve_video_text(db, reel_id, format_id, context)
+                            video_text = self._reserve_video_text(db, reel_id, format_id, context, planned_text)
                         styling = {"video_text": video_text, "caption_preset": self.settings()["caption_preset"]}
                     if format_id == "F3" and styling:
                         styling["voice_id"] = self.settings()["kokoro_voice"]

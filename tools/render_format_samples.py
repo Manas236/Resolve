@@ -7,6 +7,7 @@ from pathlib import Path
 from resolve_pipeline.config import read_env_file
 from resolve_pipeline.control import Pipeline
 from resolve_pipeline.reels import configured_builder
+from resolve_pipeline.sample_batch import inspect_batch
 
 
 def main():
@@ -28,9 +29,15 @@ def main():
         pipeline.add_song(args.song)
     if args.speech:
         pipeline.add_speech(args.speech)
+    formats = args.formats * 2
+    report, issues, plan = inspect_batch(pipeline, formats, imported=not args.video)
+    print("\n".join(report), flush=True)
+    if issues:
+        parser.exit(1, "\n".join(issues) + "\n")
     samples = {}
-    for format_id in args.formats * 2:
-        reel_id, = pipeline.make_now(1, format_id)
+    for format_id, text in zip(formats, plan):
+        reel_id, = pipeline.enqueue(1, format_id, production_only=not args.video)
+        pipeline._render(reel_id, planned_text=text)
         _, state, error = next(row for row in pipeline.list_reels() if row[0] == reel_id)
         samples[reel_id] = {"id": reel_id, "state": state, "error": error}
         print(json.dumps({format_id: samples[reel_id]}), flush=True)

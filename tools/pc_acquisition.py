@@ -262,8 +262,9 @@ def refresh(catalog, output, env_file, send, limits, threshold, sources, local=N
         counts, attempts = Counter(), Counter()
         if local:
             with sqlite3.connect(local.database) as db:
-                old = Counter(json.loads(raw).get("content") for raw, in
-                              db.execute("SELECT metadata FROM imported_media WHERE kind='clip'"))
+                old = Counter(json.loads(raw).get("content") for path, raw in db.execute(
+                    "SELECT m.path,m.metadata FROM imported_media m JOIN library l USING(path) "
+                    "WHERE m.kind='clip' AND l.retired=0 AND l.kind=m.kind") if Path(path).is_file())
             group_limits = {group: max(0,15-old[group]) for group in ("physical_training","dark_cinematic")}
             limits["clip"] = sum(group_limits.values())
         batch = []
@@ -327,6 +328,12 @@ def check_deno():
         pass
     raise ValueError("Install Deno 2.3+ and make deno.exe available on the Windows account's PATH.")
 
+def local_counts(db):
+    return Counter(kind for path, kind in db.execute(
+        "SELECT m.path,m.kind FROM imported_media m JOIN library l USING(path) "
+        "WHERE l.kind=m.kind AND l.retired=0") if Path(path).is_file())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("probe", "refresh", "local"))
@@ -374,13 +381,13 @@ def main():
             from resolve_pipeline.control import Pipeline
             local = Pipeline(args.state or home / "dashboard", [])
             with sqlite3.connect(local.database) as db:
-                counts = dict(db.execute("SELECT kind,count(*) FROM imported_media GROUP BY kind"))
+                counts = local_counts(db)
             limits = {kind: max(0, target-counts.get(kind,0)) for kind,target in (("clip",30),("song",20),("speech",0))}
         refresh(args.catalog, args.output, args.env_file, args.send, limits, threshold, args.sources, local)
         if local:
             with sqlite3.connect(local.database) as db:
-                counts = dict(db.execute("SELECT kind,count(*) FROM imported_media GROUP BY kind"))
-            print("Verified local inventory:", counts)
+                counts = local_counts(db)
+            print(f"Dashboard {local.database}: verified clips {counts.get('clip',0)}/30, songs {counts.get('song',0)}/20")
             if counts.get("clip",0)<30 or counts.get("song",0)<20:
                 raise SystemExit("Local library targets remain open. See the discovery report.")
 

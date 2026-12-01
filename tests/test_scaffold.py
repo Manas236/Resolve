@@ -22,9 +22,9 @@ class ScaffoldTests(unittest.TestCase):
         args = ["samples", "--env-file", str(self.env_file), "--state", str(self.root),
                 "--video", "video.mp4", "--song", "song.mp3", "--formats", "P"]
         with patch.object(sys, "argv", args), patch.dict(os.environ, {"RESOLVE_WHISPER_MODEL": "pc-model"}), \
-                patch.object(samples, "configured_builder") as builder, patch.object(samples, "Pipeline") as factory:
+                patch.object(samples, "inspect_batch", return_value=([], [], [None, None])), patch.object(samples, "configured_builder") as builder, patch.object(samples, "Pipeline") as factory:
             pipeline = factory.return_value
-            pipeline.make_now.return_value = [1]
+            pipeline.enqueue.return_value = [1]
             pipeline.list_reels.return_value = [(1, "review", None)]
             self.assertEqual(samples.main(), 0)
             self.assertEqual(builder.call_args.args[0]["RESOLVE_WHISPER_MODEL"], "pc-model")

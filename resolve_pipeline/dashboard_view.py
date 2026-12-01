@@ -226,6 +226,10 @@ def quotes_page(pipeline, form, fields):
     controls = "".join(f'<label>{key.title()} <input name="{key}" value="{escape(value)}"></label>'
                        for key, value in filters.items())
     items = [f'<form method="get" action="/quotes">{controls}<button>Search</button></form>']
+    from .sample_batch import inspect_batch
+    report, issues, _ = inspect_batch(pipeline)
+    items.append("<section><h3>Six-reel readiness</h3>" + "".join(
+        f"<p>{escape(line)}</p>" for line in dict.fromkeys(report + issues)) + "</section>")
     for q in genre_catalog().values():
         if any(value.casefold() not in q[key].casefold() for key, value in filters.items() if key != "format"):
             continue
@@ -235,6 +239,8 @@ def quotes_page(pipeline, form, fields):
         field = f'<input type="hidden" name="id" value="{escape(q["id"])}">'
         items.append(f'<article><p>{escape(q["text"])}</p><a href="{escape(q["url"])}">'
                      f'{escape(q["speaker"])} · {escape(q["source"])}</a> · {state}')
+        if q.get("views") is not None:
+            items.append(f'<p>Source views at collection: {escape(str(q["views"]))}</p>')
         if q.get("scores"):
             details = ", ".join(f"{key} {value}/5" for key, value in q["scores"].items())
             items.append(f'<p>{escape(details)} · {escape(str(q.get("reader", "")))}</p>')
