@@ -241,6 +241,8 @@ def quotes_page(pipeline, form, fields):
                      f'{escape(q["speaker"])} · {escape(q["source"])}</a> · {state}')
         if q.get("views") is not None:
             items.append(f'<p>Source views at collection: {escape(str(q["views"]))}</p>')
+        elif q.get("observed_views"):
+            items.append(f'<p>Views in public discovery snapshot: {escape(str(q["observed_views"]))}</p>')
         if q.get("scores"):
             details = ", ".join(f"{key} {value}/5" for key, value in q["scores"].items())
             items.append(f'<p>{escape(details)} · {escape(str(q.get("reader", "")))}</p>')

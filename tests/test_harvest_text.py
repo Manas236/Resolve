@@ -18,7 +18,10 @@ class HarvestTests(unittest.TestCase):
             root = Path(tmp)
             seeds = root / "seeds.json"
             seeds.write_text(json.dumps(["@one", "@two", "@empty"]))
-            args = SimpleNamespace(root=root, seeds=seeds, daily=0, interval=1, misses=5,
+            posts = root / "posts.json"
+            posts.write_text(json.dumps([{"url":"https://www.instagram.com/p/abcdef12345",
+                                          "handle":"third","views":"410K"}]))
+            args = SimpleNamespace(root=root, seeds=seeds, posts=posts, daily=0, interval=1, misses=5,
                                    model="", per_creator=1)
             def listing(*args):
                 target = args[-1]
@@ -36,10 +39,26 @@ class HarvestTests(unittest.TestCase):
                     [("thumbnail",vid)]), patch.object(h.Reader,"read",side_effect=read), redirect_stdout(output):
                 h.run(args,db)
                 result = json.loads(output.getvalue().splitlines()[-1])
-                self.assertEqual(result["per_creator_this_run"], {"one":1, "two":1, "empty":0})
+                self.assertEqual(result["per_creator_this_run"], {"one":1, "two":1, "third":1, "empty":0})
+                records = [json.loads(line) for line in (root/"bank.jsonl").read_text().splitlines()]
+                pin = next(row for row in records if row["creator"] == "third")
+                self.assertEqual((pin["source"],pin["url"],pin["observed_views"]),
+                                 ("Instagram","https://www.instagram.com/p/abcdef12345","410K"))
                 h.run(args,db)
                 self.assertEqual(json.loads(output.getvalue().splitlines()[-1])["per_creator_this_run"],
-                                 {"one":0, "two":0, "empty":0})
+                                 {"one":0, "two":0, "third":0, "empty":0})
+
+    def test_shipped_seed_evidence_is_distinct_and_complete(self):
+        import json
+        from tools.harvest_text import ROOT
+        pages = json.loads((ROOT/"tools/harvest_seeds.json").read_text())
+        posts = json.loads((ROOT/"tools/harvest_posts.json").read_text())
+        handles = [h.lstrip("@").casefold() for h in pages] + [row["handle"].casefold() for row in posts]
+        self.assertEqual(len(handles), len(set(handles)))
+        self.assertGreaterEqual(len(posts),15)
+        for row in posts:
+            self.assertRegex(row["url"], r"^https://www\.instagram\.com/p/[\w-]+$")
+            self.assertTrue(all(row[field] for field in ("theme","evidence","views")))
 
     def test_literal_cleanup(self):
         self.assertEqual(clean("l cansee it .", ["I can see it."]), "I can see it.")

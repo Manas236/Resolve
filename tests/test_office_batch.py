@@ -1,11 +1,10 @@
 import io
-import json
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import ExitStack, closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -24,7 +23,8 @@ class OfficeBatchTests(unittest.TestCase):
             rows = {}
             for i in range(15):
                 fmt = ("P", "L", "F4")[i % 3]
-                text = ("One quiet afternoon " * 9 if fmt == "P" else "One quiet afternoon") + f" changed everything but the clock kept moving {i}."
+                paragraph = "One quiet afternoon " * (53 if i == 9 else 9)
+                text = (paragraph if fmt == "P" else "One quiet afternoon") + f" changed everything but the clock kept moving {i}."
                 rows[str(i)] = dict(id=str(i), creator=str(i), speaker=str(i), text=text,
                                     formats=[fmt], split=text.index(" but"), theme="fixture",
                                     mood="reflective", energy=.4)
@@ -51,9 +51,22 @@ class OfficeBatchTests(unittest.TestCase):
                 self.assertFalse(import_bundle(pipeline,bundle))
                 for key in rows:
                     pipeline.set_quote_state(key, "active")
+                with ExitStack() as stack:
+                    for row in rows.values():
+                        if "F4" in row["formats"]:
+                            stack.enter_context(patch.dict(row, split=None))
+                    missing = io.StringIO()
+                    with self.assertRaises(SystemExit), redirect_stderr(missing), redirect_stdout(missing):
+                        render_format_samples.main()
+                    self.assertIn("0 eligible approved natural reveals, need 2 more", missing.getvalue())
+                    self.assertEqual(pipeline.list_reels(), [])
                 self.assertEqual(render_format_samples.main(), 0)
-                with sqlite3.connect(pipeline.database) as db:
+                with closing(sqlite3.connect(pipeline.database)) as db:
                     self.assertEqual(db.execute("SELECT count(*),count(DISTINCT clip_id),count(DISTINCT song_id) FROM measured_reels").fetchone(), (6,6,6))
+                    identifier, = db.execute("SELECT id FROM reels WHERE json_extract(video_text,'$.id')='9'").fetchone()
+                duration = subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration",
+                              "-of","csv=p=0",str(state/f"{identifier}.mp4")],text=True)
+                self.assertGreater(float(duration), 45)
                 self.assertEqual(len(pipeline.list_reels()),6)
                 for reel, status, error in pipeline.list_reels():
                     self.assertEqual(status,"review",error)

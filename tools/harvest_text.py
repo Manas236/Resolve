@@ -71,6 +71,8 @@ def reserve_call(db, daily, interval):
 
 
 def ytdlp(*args):
+    if os.name != "nt":
+        raise RuntimeError("Run media acquisition on the designated Windows office PC.")
     result = subprocess.run([sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-warnings",
                              "--socket-timeout", "20", *args], capture_output=True, encoding="utf-8",
                             errors="replace", timeout=360, check=True)
@@ -172,19 +174,26 @@ class Reader:
                 "scores": scores, "split": cut}, "easyocr"
 
 
+def post_url(vid):
+    if vid.startswith("ig:"):
+        return "https://www.instagram.com/p/" + vid[3:]
+    return "https://www.youtube.com/shorts/" + vid
+
+
 def images(vid, root):
     import cv2
     import numpy as np
-    try:
-        with urlopen(f"https://i.ytimg.com/vi/{vid}/oar2.jpg", timeout=25) as response:
-            image = cv2.imdecode(np.frombuffer(response.read(), np.uint8), cv2.IMREAD_COLOR)
-        if image is not None:
-            yield "thumbnail", image
-    except OSError:
-        pass
+    if not vid.startswith("ig:"):
+        try:
+            with urlopen(f"https://i.ytimg.com/vi/{vid}/oar2.jpg", timeout=25) as response:
+                image = cv2.imdecode(np.frombuffer(response.read(), np.uint8), cv2.IMREAD_COLOR)
+            if image is not None:
+                yield "thumbnail", image
+        except OSError:
+            pass
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         movie = str(Path(tmp) / "clip.%(ext)s")
-        ytdlp("-f", "worst[ext=mp4]/worst", "-o", movie, "https://www.youtube.com/shorts/" + vid)
+        ytdlp("-f", "worst[ext=mp4]/worst", "-o", movie, post_url(vid))
         files = list(Path(tmp).glob("clip.*"))
         if files:
             cap = cv2.VideoCapture(str(files[0]))
@@ -229,6 +238,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(os.getenv("RESOLVE_HOME", Path(os.getenv("LOCALAPPDATA", Path.home())) / "Resolve")))
     parser.add_argument("--seeds", type=Path, default=ROOT/"tools/harvest_seeds.json")
+    parser.add_argument("--posts", type=Path, help="Additional published Instagram post seeds")
     parser.add_argument("--daily", type=int, default=40)
     parser.add_argument("--interval", type=int, default=15)
     parser.add_argument("--per-creator", type=int, default=8)
@@ -263,6 +273,18 @@ def run(args, db):
         seed_handles = json.loads(args.seeds.read_text(encoding="utf-8-sig"))
         for handle in seed_handles:
             db.execute("INSERT INTO channels(url,priority) VALUES(?,2) ON CONFLICT(url) DO UPDATE SET done=0,priority=2", ("https://www.youtube.com/"+handle+"/shorts",))
+        posts = getattr(args, "posts", None)
+        if posts is None and args.seeds.resolve() == (ROOT/"tools/harvest_seeds.json").resolve():
+            posts = ROOT/"tools/harvest_posts.json"
+        for pin in json.loads(posts.read_text(encoding="utf-8")) if posts else []:
+            match = re.fullmatch(r"https://www\.instagram\.com/p/([\w-]+)/?", pin["url"])
+            if not match or not re.fullmatch(r"[\w.]+",pin["handle"]):
+                raise ValueError("Invalid Instagram seed URL or handle")
+            channel = "https://www.instagram.com/" + pin["handle"] + "/"
+            seed_handles.append("@"+pin["handle"])
+            db.execute("INSERT OR IGNORE INTO channels(url,priority,done) VALUES(?,2,1)", (channel,))
+            db.execute("INSERT OR IGNORE INTO videos(id,channel,meta) VALUES(?,?,?)",
+                       ("ig:"+match[1],channel,json.dumps({"uploader_id":pin["handle"], "observed_views":pin["views"]})))
         searches = ("English reflective aphorisms irony self respect", "late night thoughts regret self worth",
                     "quiet truths solitude relatable text", "discipline sacrifice paradox gym thoughts")
         db.executemany("INSERT INTO channels(url,priority) VALUES(?,0) ON CONFLICT(url) DO UPDATE SET done=0",
@@ -275,6 +297,8 @@ def run(args, db):
                 if line.strip():
                     row = json.loads(line)
                     vid = row["url"].rstrip("/").split("/")[-1]
+                    if row.get("source") == "Instagram":
+                        vid = "ig:" + vid
                     db.execute("INSERT OR IGNORE INTO videos(id,status,result) VALUES(?, 'accepted', ?)",
                                (vid, json.dumps(row)))
                     seen.add(normalized(row["text"]))
@@ -343,14 +367,15 @@ def run(args, db):
                         status = "format"
                         break
                     meta = json.loads(raw)
-                    if not meta.get("upload_date") or meta.get("view_count") is None:
+                    if not vid.startswith("ig:") and (not meta.get("upload_date") or meta.get("view_count") is None):
                         details = json.loads(ytdlp("--skip-download", "--dump-single-json",
                                                   "https://www.youtube.com/shorts/" + vid))
                         meta.update({k: details[k] for k in ("view_count", "upload_date", "channel_id", "uploader_id")
                                      if details.get(k) is not None})
                     creator = (handle if handle.startswith("@") else meta.get("uploader_id") or meta.get("channel_id") or handle).lstrip("@")
                     result = dict(id=hashlib.sha256(key.encode()).hexdigest()[:16], text=body, speaker=creator, creator=creator,
-                                  source="YouTube Shorts", url="https://www.youtube.com/shorts/"+vid, views=meta.get("view_count"),
+                                  source="Instagram" if vid.startswith("ig:") else "YouTube Shorts", url=post_url(vid),
+                                  views=meta.get("view_count"), observed_views=meta.get("observed_views"),
                                   surface=surface, upload_date=meta.get("upload_date"), scores=data["scores"], reader=path, formats=formats,
                                   split=cut, theme=str(data.get("theme") or "self-reflection"),
                                   mood=data.get("mood") if data.get("mood") in {"reflective","melancholic","calm resolve","defiant"} else "reflective",
