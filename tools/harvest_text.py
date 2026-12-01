@@ -81,6 +81,7 @@ def ytdlp(*args):
 
 def discover(db, target, priority):
     listing = ytdlp("--playlist-end", "50", "--flat-playlist", "--dump-json", target)
+    listed = 0
     for line in listing.splitlines():
         row = json.loads(line)
         vid = row.get("id", "")
@@ -99,6 +100,7 @@ def discover(db, target, priority):
                         continue
             except HTTPError:
                 continue
+        listed += 1
         with db:
             db.execute("INSERT OR IGNORE INTO channels(url,priority,done) VALUES(?,?,?)",
                        (channel, priority, int(target.startswith("ytsearch") or channel != target)))
@@ -106,6 +108,7 @@ def discover(db, target, priority):
                        (vid, channel, json.dumps(row)))
     with db:
         db.execute("UPDATE channels SET done=1 WHERE url=?", (target,))
+    return listed
 
 
 class Reader:
@@ -259,6 +262,19 @@ def main():
             run(args, db)
 
 
+def fetch_reason(error):
+    detail = str(getattr(error, "stderr", "") or error).casefold()
+    if any(word in detail for word in ("login","log in","sign in","rate-limit","rate limit","429","403","401","forbidden")):
+        return "fetch blocked / login wall or rate limit"
+    return "fetch failed (" + type(error).__name__ + ")"
+
+
+REASONS = {"ocr_error":"OCR failed: reader error", "no_text_region":"OCR failed: no text region", "unreadable":"OCR failed: unreadable or low confidence",
+           "format":"filtered by length/sentence rules", "voice":"genre score too low",
+           "seed_reproduced":"duplicate: known seed", "duplicate":"duplicate", "non_english":"non-English",
+           "creator_cap":"per-creator cap reached", "needs_scoring":"OCR text lacks a genre score"}
+
+
 def run(args, db):
     db.executescript(SCHEMA)
     seed = ROOT/"state/genre_quotes/genre_quotes.jsonl"
@@ -306,6 +322,10 @@ def run(args, db):
     accepted = Counter(json.loads(raw)["creator"].lstrip("@").casefold() for raw, in
                        db.execute("SELECT result FROM videos WHERE status='accepted'"))
     before = accepted.copy()
+    outcomes = {}
+    listings = {}
+    def note(channel, reason, count=1):
+        outcomes.setdefault(channel, Counter())[reason] += count
     with db:
         if not db.execute("SELECT 1 FROM config WHERE key='paragraph_v2'").fetchone():
             db.execute("UPDATE videos SET status='pending' WHERE status='format'")
@@ -315,13 +335,14 @@ def run(args, db):
     while True:
         channel = db.execute("SELECT url,priority FROM channels WHERE done=0 ORDER BY priority DESC LIMIT 1").fetchone()
         job = db.execute("""SELECT v.id,v.channel,v.meta,c.priority FROM videos v JOIN channels c ON c.url=v.channel
-                         WHERE status='pending' ORDER BY (misses>=?),
+                         WHERE status='pending' ORDER BY (v.id LIKE 'ig:%'), (misses>=?),
                          (SELECT count(*) FROM videos w WHERE w.channel=v.channel AND w.status!='pending'),
                          priority DESC,v.rowid LIMIT 1""", (args.misses,)).fetchone()
         if channel:
             try:
-                discover(db, *channel)
-            except (OSError, subprocess.SubprocessError) as error:
+                listings[channel[0]] = discover(db, *channel)
+            except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+                note(channel[0],fetch_reason(error))
                 print("Discovery deferred", channel[0], type(error).__name__, flush=True)
                 with db:
                     db.execute("UPDATE channels SET done=-1 WHERE url=?", (channel[0],))
@@ -332,13 +353,19 @@ def run(args, db):
         handle = channel.rstrip("/").split("/")[-2] if "/" in channel else ""
         if handle.startswith("@") and accepted[handle[1:].casefold()] >= args.per_creator:
             with db:
-                db.execute("UPDATE videos SET status='creator_cap' WHERE channel=? AND status='pending'", (channel,))
+                count = db.execute("UPDATE videos SET status='creator_cap' WHERE channel=? AND status='pending'", (channel,)).rowcount
+                note(channel,"per-creator cap reached",count)
             continue
         result = None
         status = "unreadable"
         try:
             for surface, image in images(vid, args.root):
-                data, path = reader.read(image)
+                try:
+                    data, path = reader.read(image)
+                except (OSError, ValueError, RuntimeError) as error:
+                    status = "ocr_error"
+                    print("OCR failed", vid, type(error).__name__, flush=True)
+                    continue
                 if data is None:
                     status = path
                     continue
@@ -389,9 +416,12 @@ def run(args, db):
                         accepted[identity] += 1
                         seen.add(key)
                 break
-        except (OSError, subprocess.SubprocessError) as error:
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
             status = "retry"
+            note(channel,fetch_reason(error))
             print("Candidate deferred", vid, type(error).__name__, flush=True)
+        if status != "retry":
+            note(channel, REASONS.get(status,status))
         with db:
             db.execute("UPDATE videos SET status=?,result=? WHERE id=?", (status,json.dumps(result),vid))
             if status in {"accepted","seed_reproduced"}:
@@ -403,8 +433,35 @@ def run(args, db):
     stages = {}
     for channel, status, count in db.execute("SELECT channel,status,count(*) FROM videos GROUP BY channel,status"):
         stages.setdefault(channel or "imported", {})[status] = count
-    print(json.dumps({"per_channel_stages": stages, "per_creator_this_run": {h: accepted[h]-before[h] for h in sorted(identities)},
-                      "failed_listings": [url for url, in db.execute("SELECT url FROM channels WHERE done=-1")]}), flush=True)
+    creators = {}
+    for handle in sorted(identities):
+        urls = [url for url in set(stages) | set(outcomes) | set(listings)
+                if handle in {part.lstrip("@").casefold() for part in url.split("/") if part}]
+        reasons = Counter()
+        for url in urls:
+            reasons.update(outcomes.get(url, {}))
+            if listings.get(url) == 0:
+                reasons["no recent posts in listing"] += 1
+        count = accepted[handle] - before[handle]
+        reasons.pop("accepted",None)
+        if not reasons:
+            if count:
+                reasons["all available new posts accepted"] = count
+            else:
+                reasons["only previously processed posts"] = 1
+        history = Counter()
+        for url in urls:
+            history.update(stages.get(url, {}))
+        creators[handle] = {"new":count, "total":accepted[handle], "reasons":dict(reasons),
+                            "checkpoint_stages":dict(history)}
+    report = {"per_channel_stages": stages, "creators":creators,
+              "per_creator_this_run": {h: accepted[h]-before[h] for h in sorted(identities)},
+              "failed_listings": [url for url, in db.execute("SELECT url FROM channels WHERE done=-1")]}
+    destination = args.root/"harvest-report.json"
+    tmp = destination.with_suffix(".tmp")
+    tmp.write_text(json.dumps(report,indent=2),encoding="utf-8")
+    tmp.replace(destination)
+    print(json.dumps(report), flush=True)
 
 
 if __name__ == "__main__":

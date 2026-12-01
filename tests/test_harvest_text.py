@@ -40,6 +40,9 @@ class HarvestTests(unittest.TestCase):
                 h.run(args,db)
                 result = json.loads(output.getvalue().splitlines()[-1])
                 self.assertEqual(result["per_creator_this_run"], {"one":1, "two":1, "third":1, "empty":0})
+                self.assertEqual(result,json.loads((root/"harvest-report.json").read_text()))
+                self.assertIn("no recent posts in listing",result["creators"]["empty"]["reasons"])
+                self.assertIn("per-creator cap reached",result["creators"]["one"]["reasons"])
                 records = [json.loads(line) for line in (root/"bank.jsonl").read_text().splitlines()]
                 pin = next(row for row in records if row["creator"] == "third")
                 self.assertEqual((pin["source"],pin["url"],pin["observed_views"]),
@@ -47,6 +50,36 @@ class HarvestTests(unittest.TestCase):
                 h.run(args,db)
                 self.assertEqual(json.loads(output.getvalue().splitlines()[-1])["per_creator_this_run"],
                                  {"one":0, "two":0, "third":0, "empty":0})
+
+    def test_login_wall_keeps_youtube_yield_and_reports_instagram(self):
+        import io
+        import json
+        import os
+        import subprocess
+        from contextlib import redirect_stdout
+        from tools import harvest_text as h
+        with tempfile.TemporaryDirectory() as tmp, sqlite3.connect(":memory:") as db:
+            root = Path(tmp)
+            seeds,posts = root/"pages.json",root/"posts.json"
+            seeds.write_text('["@first"]')
+            posts.write_text('[{"handle":"second","views":"400K","url":"https://www.instagram.com/p/abcdefghijk"}]')
+            args = SimpleNamespace(root=root,seeds=seeds,posts=posts,daily=0,interval=1,misses=5,model="",per_creator=8)
+            order = []
+            def images(vid,root):
+                order.append(vid)
+                if vid.startswith("ig:"):
+                    raise subprocess.CalledProcessError(1,"yt-dlp",stderr="rate-limit reached or login required")
+                return [("thumbnail",vid)]
+            listing = json.dumps(dict(id="abcdefghijk",uploader_id="first",upload_date="20261201",view_count=1000))
+            with patch.dict(os.environ,RESOLVE_GENRE_BANK=str(root/"bank.jsonl")), patch.object(
+                    h,"images",side_effect=images), patch.object(h,"ytdlp",side_effect=lambda *a:
+                    "" if a[-1].startswith("ytsearch") else listing), patch.object(h.Reader,"read",return_value=(
+                    dict(text="Existing fixture text.",english=True,confident=True,scores=dict.fromkeys(h.AXES,5)), "fixture")), redirect_stdout(io.StringIO()):
+                h.run(args,db)
+            report = json.loads((root/"harvest-report.json").read_text())["creators"]
+            self.assertEqual(order,["abcdefghijk","ig:abcdefghijk"])
+            self.assertEqual(report["first"]["new"],1)
+            self.assertIn("fetch blocked / login wall or rate limit",report["second"]["reasons"])
 
     def test_shipped_seed_evidence_is_distinct_and_complete(self):
         import json
