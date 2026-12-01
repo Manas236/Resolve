@@ -1,6 +1,14 @@
 # Resolve progress
 
-## Current priority — 26 November
+## 1 December office failure
+
+The shipped seed list contained only @yanoborn2. A successful channel received priority 3 ahead of the only exploratory search. Fetch failures and format rejections on the PC cannot be reconstructed from Git. Discovery now covers 15 YouTube pages and 15 distinct Instagram creators with individually sourced post links and public play counts, lists bounded channel pages first, balances processing by attempts, limits accepted candidates per creator and reports cumulative yields including zeros. Previously format-rejected jobs are retried once. Multi-sentence paragraphs and passages of 26+ words fit dynamically and receive full reading time. Review shows cumulative creator shares. The harvest log also breaks out this run’s yield, failed listings and per-channel rejection stages.
+
+Each sample called enqueue(1), resetting its offset to zero. All failures occurred in text selection before mood matching could replace the initial clip and song. This explains identical failed-row paths for any library size. The actual PC inventory and approvals live outside Git. Review and the CLI now report existing files, approval shares and format readiness and plan the whole sequence before inserting rows.
+
+Validation on Linux: 114 tests ran, 112 passed, two opt-in tests skipped. The office CLI regression first rejected an empty bank and then an approved bank with zero valid F4 splits. Both created zero rows. It imported a verified 12-file fixture bundle, replayed the same import, and encoded P/L/F4 twice with six distinct measured clip IDs and six distinct song IDs. FFprobe confirmed the long paragraph ran past 45 seconds. All six outputs reached Review. The multi-source harvest test measured capped yields for two channel feeds and an Instagram pin, retained the zero-yield creator, and measured zero new rows on restart. Fixture approvals and source play counts do not measure the office approved bank. The office handoff is the first section of NEEDS_MANAS.md.
+
+## Historical priority — 26 November
 
 Hourly continuation enabled in the new conversation and verified. Previous Resolve schedules are paused.
 

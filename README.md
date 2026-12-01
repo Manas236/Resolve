@@ -108,9 +108,7 @@ The PC writes a ZIP with verified media and a SHA-256 manifest. SCP uploads to a
 
 ## Current editorial specification
 
-P holds one original 40–75 word paragraph in three or four sentences. L holds one original 10–25 word line. Both appear in full after a 400 ms fade. Reading time is words divided by 3.3 plus four seconds, subject to format bounds. F4 opens with an apparent paradox and reveals the resolving clause at a musical transition near the midpoint. F1 uses real speech over training footage, sentence-bounded passages and softly highlighted phrase captions. All four use sentence case and the vendored OFL Poppins SemiBold face above center.
-
-Use reflective language about discipline, sacrifice, solitude and self-respect. Each piece earns a turn at its close. Avoid directives, gym jargon, shouting, hashtags, emojis, other creators’ captions and lyrics. Gemini supplies five scored candidates. Review can edit generated text and render a fresh preview for approval. The local fallback manuscript and a 200-reel exclusion window apply when proposals are unavailable or invalid.
+P displays a full sourced paragraph. L displays a short line. F4 reveals the second part of an approved natural turn near a musical transition. F1 uses real speech. P, L and F4 use verbatim English text from published reflective creator reels. Reviewers check the source and the writing before approving. Creator attribution stays in Review. The Windows setup and six-sample command are in the first section of NEEDS_MANAS.md.
 
 Review shows how the text or transcript matched the music and training footage. New PC bundles carry CLIP mood labels plus measured frame brightness and motion. Earlier bundles remain usable. P and L favor longer-held text, and F4 enters the bandit at a low initial weight. F2 and F3 remain available for manual legacy work. Kokoro is optional.
 

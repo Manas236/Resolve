@@ -1,5 +1,10 @@
 # Resolve decisions
 
+## 1 December creator and sample gates
+
+Keep individual text approval local. The office batch requires 15 approved creators and a maximum 20% share. Inspect exact text IDs, approved natural splits and recent creators together before rendering. Seed pages are discovery leads only. Bootstrap approvals one per creator. At 60 approvals retain the earlier 15% addition limit. Recheck approval before encoding the reserved text. A pinned Instagram post contributes a candidate only after reading the original on the Windows PC. Keep fetched text out of Git. List discovery evidence in research/creator-discovery.md. Keep Meta dry-run enabled.
+
+
 ## Reflective creator reels, 26 November 2026
 
 P, L and F4 use verbatim text from already-posted reflective creator reels. Keep the literary catalog for historical records and deduplication. Generated text is excluded. Retain handle and source URL internally and omit on-screen attribution. Use everyday English with a setup, contradiction and ironic payoff that reads clearly the first time. Submit harvested rows for Manas to approve before activation.

@@ -1,67 +1,45 @@
 # Needs Manas
 
-## 26 November — Windows office PC
+## 1 December — Windows office PC, six Review samples
 
-Run each line in PowerShell from the Resolve clone. Prerequisites are Python 3.11, FFmpeg, ffprobe and Deno 2.3+ on PATH. Keep the existing nine-row seed in state/genre_quotes/genre_quotes.jsonl. The external dashboard state below holds the media, render history and approvals for this workflow.
+Run from the existing Resolve clone in one PowerShell session. Use the existing dashboard password and .env. The PC needs Git, Python 3.11, FFmpeg, ffprobe and Deno 2.3+. Leave the original seed and candidate files under state/genre_quotes. Keep the previous dashboard state so approvals, media and render history survive. Close the previous dashboard process before starting the updated one. Keep its runner stopped during sampling.
 
-**Windows office PC — pull and install.**
-
-```powershell
-$ErrorActionPreference='Stop'; $env:GIT_TERMINAL_PROMPT='0'; git pull --ff-only origin main; if ($LASTEXITCODE) { throw 'Pull failed' }; $r=Join-Path $env:LOCALAPPDATA Resolve; py -3.11 -m venv "$r\venv"; if ($LASTEXITCODE) { throw 'Python 3.11 venv failed' }; & "$r\venv\Scripts\python.exe" -m pip --no-input install -r requirements-pc.txt; if ($LASTEXITCODE) { throw 'PC install failed' }; py -3.11 -m venv "$r\ocr"; if ($LASTEXITCODE) { throw 'OCR venv failed' }; & "$r\ocr\Scripts\python.exe" -m pip --no-input install -r requirements-harvest.txt; if ($LASTEXITCODE) { throw 'OCR install failed' }
-```
-
-**Windows office PC — build the local library.** Record the printed verified clip and song counts and the mix in library.discovery.json. Targets are 30 clips and 20 songs.
+1. Pull main and set the shared paths.
 
 ```powershell
-$r=Join-Path $env:LOCALAPPDATA Resolve; $env:HF_HOME="$r\models"; $env:PYTHONIOENCODING='utf-8'; & "$r\venv\Scripts\python.exe" -m tools.pc_acquisition local --output "$r\library.zip" --state "$r\dashboard"
+$ErrorActionPreference='Stop'; $env:GIT_TERMINAL_PROMPT='0'; if ((git branch --show-current) -ne 'main') { throw 'Open the main checkout' }; git pull --ff-only origin main; if ($LASTEXITCODE) { throw 'Pull failed' }; $r=Join-Path $env:LOCALAPPDATA Resolve; $py="$r\venv\Scripts\python.exe"; $ocr="$r\ocr\Scripts\python.exe"; $state="$r\dashboard"; $env:META_DRY_RUN='true'; $env:PYTHONIOENCODING='utf-8'; $env:HF_HOME="$r\models"
 ```
 
-**Windows office PC — start the text harvester in the background.** stdout and stderr go to harvest.log and harvest.err.log under %LOCALAPPDATA%\Resolve. Run the same line after an interrupted run. Configure GEMINI_API_KEY in the existing .env for vision scoring.
+2. Install both environments.
 
 ```powershell
-$r=Join-Path $env:LOCALAPPDATA Resolve; $env:HF_HOME="$r\models"; $env:PYTHONIOENCODING='utf-8'; Start-Process -FilePath "$r\ocr\Scripts\python.exe" -ArgumentList '-u','-m','tools.harvest_text' -WorkingDirectory (Get-Location).Path -WindowStyle Hidden -RedirectStandardOutput "$r\harvest.log" -RedirectStandardError "$r\harvest.err.log" -PassThru
+py -3.11 -m venv "$r\venv"; if ($LASTEXITCODE) { throw 'Main venv failed' }; & $py -m pip --no-input install -r requirements-pc.txt; if ($LASTEXITCODE) { throw 'Main install failed' }
+py -3.11 -m venv "$r\ocr"; if ($LASTEXITCODE) { throw 'OCR venv failed' }; & $ocr -m pip --no-input install -r requirements-harvest.txt; if ($LASTEXITCODE) { throw 'OCR install failed' }
 ```
 
-**Windows office PC — open Review.** Uses the dashboard password hash in .env. Use the setup instructions below to create a password if needed. Approve candidate texts with enough distinct creators for the sequence and enough approved natural reveals for F4. The nine rows from one creator alone cannot fill the batch.
+3. Build and import into the same dashboard used below. Record verified clips / 30 and songs / 20. A shortfall leaves successful imports in place. Inspect library.discovery.json for the failed sources before rerunning this line.
 
 ```powershell
-$r=Join-Path $env:LOCALAPPDATA Resolve; Start-Process 'http://127.0.0.1:8765/review'; & "$r\venv\Scripts\python.exe" -m resolve_pipeline.dashboard research/m0_server_results.json --zone Asia/Kolkata --state "$r\dashboard"
+& $py -m tools.pc_acquisition local --state $state --output "$r\library.zip"; if ($LASTEXITCODE) { throw 'Library incomplete. Inspect library.discovery.json and inventory counts.' }
 ```
 
-**Windows office PC — render two each of P, L and F4.** Run from a second PowerShell in the clone after approval and library import. Record the six Review IDs alongside actual source recovery counts, new texts and distinct new creators. Keep harvested text and media local.
+4. Run the harvester in the foreground through its final report. Record per-creator yields including zeros. It resumes from the existing checkpoint. GEMINI_API_KEY in .env enables vision scoring, with local OCR fallback.
 
 ```powershell
-$r=Join-Path $env:LOCALAPPDATA Resolve; $env:META_DRY_RUN='true'; & "$r\venv\Scripts\python.exe" -m tools.render_format_samples --state "$r\dashboard" --formats P L F4
+& $ocr -u -m tools.harvest_text --root $r --seeds tools/harvest_seeds.json --posts tools/harvest_posts.json --per-creator 8 | Tee-Object -FilePath "$r\harvest.log"; if ($LASTEXITCODE) { throw 'Text harvest failed' }
 ```
 
-
-
-## Office PC morning Review run
-
-Use PowerShell from the Resolve clone on the **Windows office PC**. These commands assume Python 3.11, FFmpeg and ffprobe are on PATH. The video, song, separate speech recording and unpacked faster-whisper model must exist locally. Set the paths in the two assignment lines to your actual files. All output goes to the local Review dashboard.
+5. Start Review in a separate process, then sign in. Under Creator text Review approve at least one text from each of 15 distinct creators, with at most 20% from any one. Include two unused P, two unused L and two F4 with a genuine turn at the displayed split. Choose six different creators for those six texts to simplify rotation. Review reports remaining approvals, shares, format counts and recent-history conflicts. Human approval is the only manual editorial step.
 
 ```powershell
-$env:GIT_TERMINAL_PROMPT='0'; git pull --ff-only origin main; if ($LASTEXITCODE) { throw 'Pull failed' }
-py -3.11 -m venv .venv
-.venv\Scripts\python.exe -m pip --disable-pip-version-check --no-input install -r requirements-pc.txt faster-whisper
-$video='C:\ResolveMedia\training.mp4'; $song='C:\ResolveMedia\song.mp3'
-$speech='C:\ResolveMedia\speech.mp4'; $model='C:\ResolveMedia\models\distil-large-v3'
-foreach ($file in @($video,$song,$speech)) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing media: $file" } }
-if (!(Test-Path -LiteralPath (Join-Path $model 'model.bin') -PathType Leaf)) { throw "Missing Whisper model: $model" }
-$env:META_DRY_RUN='true'; .venv\Scripts\python.exe -m resolve_pipeline
-.venv\Scripts\python.exe -m tools.render_format_samples --state state/dashboard --video "$video" --song "$song" --speech "$speech" --whisper-model "$model" --formats P L F4 F1
+if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) { throw 'Close the existing dashboard before restarting' }; $dash=Start-Process -PassThru -FilePath $py -ArgumentList ('-m resolve_pipeline.dashboard research/m0_server_results.json --zone Asia/Kolkata --state "'+$state+'"') -WorkingDirectory (Get-Location).Path; for ($n=0;$n -lt 60;$n++) { if ($dash.HasExited) { throw 'Dashboard exited' }; if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) { break }; Start-Sleep -Seconds 1 }; if ($n -eq 60) { throw 'Dashboard startup timed out' }; Start-Process 'http://127.0.0.1:8765/review'
 ```
 
-The batch prints each reel ID, state and error. Expect eight `review` rows, two per format. To review the six text reels before speech assets are available, omit the speech/model options and use `--formats P L F4`.
-
-Start the dashboard in the same PowerShell window. If you already have a dashboard password hash in .env, skip the next line. Otherwise it creates a password for this session and displays it locally once.
+6. After manual approvals, render the six local samples. Record the six IDs and refresh Review. A failed readiness check exits before the first row.
 
 ```powershell
-$login = .venv\Scripts\python.exe -c "import secrets; from resolve_pipeline.dashboard_auth import password_hash; p=secrets.token_urlsafe(20); s=secrets.token_bytes(16); print(p); print(s.hex()+chr(36)+password_hash(p,s))"; $env:RESOLVE_DASHBOARD_PASSWORD_HASH=$login[1]; Write-Host "Local dashboard password: $($login[0])"
-.venv\Scripts\python.exe -m resolve_pipeline.dashboard research/m0_server_results.json --zone Asia/Kolkata --state state/dashboard --source "$video" --song "$song" --speech "$speech" --whisper-model "$model"
+& $py -m tools.render_format_samples --state $state --formats P L F4; if ($LASTEXITCODE) { throw 'Read the batch diagnostics above' }
 ```
-
-Open http://127.0.0.1:8765/review on the office PC and sign in. Leave the dashboard terminal open while using it.
 
 ## M0 one-pass audio and video probe
 
