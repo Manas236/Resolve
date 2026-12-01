@@ -228,9 +228,19 @@ def quotes_page(pipeline, form, fields):
     items = [f'<form method="get" action="/quotes">{controls}<button>Search</button></form>']
     from .sample_batch import inspect_batch
     report, issues, _ = inspect_batch(pipeline)
-    items.append("<section><h3>Six-reel readiness</h3>" + "".join(
-        f"<p>{escape(line)}</p>" for line in dict.fromkeys(report + issues)) + "</section>")
-    for q in genre_catalog().values():
+    items.append("<section><h3>Six-reel sample readiness</h3>" + "".join(
+        f"<p>{escape(line)}</p>" for line in dict.fromkeys(report + (issues or ["Ready to render the six samples."]))) + "</section>")
+    from .quotes import production_bank
+    from .genre_rank import rankings
+    from .poetry import reading_seconds
+    bank = genre_catalog()
+    shares, blockers = production_bank(bank, states)
+    total = sum(shares.values())
+    items.append(f"<section><h3>Production posting bank</h3><p>{len(shares)}/15 creators, maximum share 20%. "
+                 + escape(" ".join(blockers) or "Ready for production.") + "</p><p>"
+                 + escape(", ".join(f"@{name} {n}/{total} ({100*n/total:.1f}%)" for name,n in sorted(shares.items()))) + "</p></section>")
+    ranks = rankings(list(bank.values()), getattr(pipeline.reel_builder, "gemini_key", None))
+    for q in sorted(bank.values(), key=lambda row: (states.get(row["id"],"candidate") != "candidate", -ranks[row["id"]][0],row["id"])):
         if any(value.casefold() not in q[key].casefold() for key, value in filters.items() if key != "format"):
             continue
         if filters["format"] and filters["format"].upper() not in q["formats"]:
@@ -239,6 +249,10 @@ def quotes_page(pipeline, form, fields):
         field = f'<input type="hidden" name="id" value="{escape(q["id"])}">'
         items.append(f'<article><p>{escape(q["text"])}</p><a href="{escape(q["url"])}">'
                      f'{escape(q["speaker"])} · {escape(q["source"])}</a> · {state}')
+        seconds = reading_seconds(q["text"], "P")
+        score, reason, method = ranks[q["id"]]
+        flag = " · explicit long approval required" if seconds > 35 and state != "long" else " · extended" if seconds > 25 else ""
+        items.append(f"<p>Estimated {seconds:.1f}s{flag} · Genre {score}/100 ({method}): {escape(reason)}</p>")
         if q.get("views") is not None:
             items.append(f'<p>Source views at collection: {escape(str(q["views"]))}</p>')
         elif q.get("observed_views"):
@@ -249,9 +263,9 @@ def quotes_page(pipeline, form, fields):
         if "F4" in q["formats"] and isinstance(q.get("split"), int):
             setup, payoff = q["text"][:q["split"]], q["text"][q["split"]:]
             items.append(f'<p>F4 setup · {escape(setup)}</p><p>Reveal · {escape(payoff)}</p>')
-        for target in (("active", "retired") if state == "candidate" else ("pinned", "retired", "active")):
+        for target in (("long",) if seconds > 35 else ()) + (("active", "retired") if state == "candidate" else ("pinned", "retired", "active")):
             if target != state:
                 items.append(form("quote-state", field + f'<input type="hidden" name="state" value="{target}">',
-                                  {"pinned":"Pin","retired":"Retire","active":"Approve"}[target]))
+                                  {"long":"Approve this text as long","pinned":"Pin","retired":"Retire","active":"Approve"}[target]))
         items.append("</article>")
     return "".join(items)
