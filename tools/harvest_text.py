@@ -18,7 +18,7 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from resolve_pipeline.config import read_env_file
-from resolve_pipeline.quotes import catalog, is_paragraph
+from resolve_pipeline.quotes import is_paragraph
 
 ROOT = Path(__file__).resolve().parents[1]
 AXES = ("clarity", "shape", "irony", "theme", "voice")
@@ -282,7 +282,7 @@ def run(args, db):
     bank = Path(os.getenv("RESOLVE_GENRE_BANK", seed.with_name("candidates.jsonl")))
     starts = ("a man may hate himself", "a man may tell you", "a man may seek the wisdom")
     examples.sort(key=lambda t: not t.lower().startswith(starts))
-    seen = {normalized(q["text"]) for q in catalog().values()} | {normalized(t) for t in examples}
+    seen = {normalized(t) for t in examples}
     seen.update(normalized(json.loads(r)["text"]) for r, in db.execute("SELECT result FROM videos WHERE status='accepted'"))
     reader = Reader(db, args, examples, (read_env_file(Path(".env")) | dict(os.environ)).get("GEMINI_API_KEY"))
     with db:

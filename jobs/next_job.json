@@ -1,6 +1,0 @@
-{
-  "id": "m0-route-diagnostic-04",
-  "limit": 2,
-  "no_browser": false,
-  "providers": ["mp7", "cnvmp3", "ythd", "piped", "invidious", "cobalt", "soundcloud", "deezer", "itunes"]
-}

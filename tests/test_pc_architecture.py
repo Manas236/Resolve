@@ -93,13 +93,13 @@ class FormatReadinessTests(unittest.TestCase):
     def test_auto_uses_quote_without_whisper_and_skips_ineligible_phony_queue(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            builder = LocalReelBuilder(hook="Hook", quote="Quote", generate_captions=True)
+            builder = LocalReelBuilder(generate_captions=True)
             pipeline = Pipeline(root / "state", [root / "clip.mp4"], reel_builder=builder)
             (root / "song.wav").touch()
             pipeline.add_song(root / "song.wav")
             self.assertIn("Whisper", pipeline.format_requirements()["F1"])
-            self.assertIn("Whisper", pipeline.format_requirements()["F3"])
-            self.assertIsNone(pipeline.format_requirements()["F2"])
+            self.assertEqual(pipeline.format_requirements()["F3"], "Retired format.")
+            self.assertEqual(pipeline.format_requirements()["F2"], "Retired format.")
             pipeline.enqueue(10)
             self.assertTrue({row[4] for row in pipeline.reel_details()} <= {"P", "L", "F4"})
             self.assertEqual(pipeline.posting_queue(), [])
@@ -108,6 +108,6 @@ class FormatReadinessTests(unittest.TestCase):
         with TemporaryDirectory() as folder, patch(
                 "resolve_pipeline.reels.subprocess.check_output", return_value=b""):
             root = Path(folder)
-            builder = LocalReelBuilder(hook="Hook", whisper_model=root)
+            builder = LocalReelBuilder(whisper_model=root)
             with self.assertRaisesRegex(NoSpeech, "separate speech source"):
                 builder(root / "clip.mp4", root / "song.wav", root / "out.mp4", "F1")

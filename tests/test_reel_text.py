@@ -1,9 +1,7 @@
-from contextlib import closing
 import io
 import json
 from pathlib import Path
 import shutil
-import sqlite3
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -13,65 +11,40 @@ from urllib.error import HTTPError
 from resolve_pipeline.caption_style import line_boundaries, music_markers, styled_ass
 from resolve_pipeline.control import Pipeline
 from resolve_pipeline import dashboard_view
-from resolve_pipeline.reel_text import BANK, checked_text, choose_text, gemini_text, normalized
+from resolve_pipeline.reel_text import checked_text, gemini_json
+from resolve_pipeline.reels import LocalReelBuilder
 from tools.pc_acquisition import check_deno
 
 
 class ReelTextTests(unittest.TestCase):
-    def test_bank_sustains_100_reels_without_repeat(self):
-        bank = BANK.read_text(encoding="utf-8").splitlines()
-        self.assertGreater(len(bank), 500)
-        self.assertEqual(len(bank), len(set(map(normalized, bank))))
-        for line in bank:
-            checked_text(line, [], "F1")
-        used = set(map(normalized, bank[:500]))
-        text = choose_text("F2", used, {"hook": bank[0], "lines": bank[1:3]})
-        self.assertEqual(text["source"], "bank")
-        self.assertTrue(all(normalized(line) not in used for line in [text["hook"], *text["lines"]]))
+    def test_only_creator_formats_carry_on_screen_text(self):
+        for format_id in ("F1", "F2", "F3"):
+            with self.assertRaisesRegex(ValueError, "speech captions only"):
+                checked_text("Own the first rep", [], format_id)
+        self.assertEqual(checked_text("Discipline is a quiet kind of self-respect you keep paying.", [], "L")["lines"], [])
 
-    def test_gemini_and_quota_fallback(self):
-        payload = {"hook": "Set your stance", "lines": ["Brace before moving", "Drive through midfoot"]}
-        body = json.dumps({"candidates": [{"content": {"parts": [{"text": json.dumps(payload)}]}}]})
+    def test_gemini_key_travels_in_header_not_url(self):
+        body = json.dumps({"candidates": [{"content": {"parts": [{"text": "{}"}]}}]})
         with patch("resolve_pipeline.reel_text.urlopen", return_value=io.BytesIO(body.encode())) as api:
-            text = gemini_text("fake-key", "F2", "Squats", set())
+            self.assertEqual(gemini_json("fake-key", "prompt"), {})
             request = api.call_args.args[0]
             self.assertEqual(request.get_header("X-goog-api-key"), "fake-key")
             self.assertNotIn("fake-key", request.full_url)
-        self.assertEqual(choose_text("F2", set(), text)["source"], "gemini")
         with patch("resolve_pipeline.reel_text.urlopen", side_effect=HTTPError("", 429, "", {}, None)):
-            self.assertIsNone(gemini_text("key", "F2", "", set()))
-        with self.assertRaises(ValueError):
-            checked_text("#Train hard", [], "F1")
+            self.assertIsNone(gemini_json("key", "prompt"))
 
-    def test_persists_generated_text_and_replaces_preview_for_edits(self):
+    def test_retired_formats_cannot_be_queued(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            clip, song = root / "clip.mp4", root / "song.wav"
-            clip.touch()
-            song.touch()
-            builder = Mock()
-            builder.generate_captions, builder.gemini_key = True, ""
-            builder.format_requirements.return_value = {"F1": "missing", "F2": None, "F3": "missing"}
-            pipeline = Pipeline(root / "state", [clip], reel_builder=builder)
-            pipeline.add_song(song)
-            first, second = pipeline.make_now(2, "F2")
-            texts = pipeline.video_texts()
-            self.assertTrue(set([texts[first]["hook"], *texts[first]["lines"]]).isdisjoint(
-                [texts[second]["hook"], *texts[second]["lines"]]))
+            pipeline = Pipeline(root / "state", [root / "clip.mp4"], reel_builder=LocalReelBuilder(generate_captions=True))
+            for format_id in ("F2", "F3"):
+                with self.assertRaisesRegex(ValueError, "Retired"):
+                    pipeline.enqueue(1, format_id)
             def form(action, fields, label):
                 return f'<form action="/{action}">{fields}<button>{label}</button></form>'
-
-            html = dashboard_view.review(pipeline, form)
-            self.assertIn('action="/edit-video-text"', html)
-            self.assertIn(texts[first]["hook"], html.replace("&#x27;", "'"))
-            self.assertIn('name="caption_preset"', dashboard_view.settings(pipeline, form, "UTC"))
-            third = pipeline.edit_video_text(first, "Set the bar", ["Hold your stance", "Finish the pull"])
-            self.assertIsNone(pipeline.video_texts().get(first))
-            self.assertFalse(pipeline.telegram_review("stale", first, "approve"))
-            self.assertEqual(pipeline.video_texts()[third]["hook"], "Set the bar")
-            self.assertEqual(builder.call_args.kwargs["video_text"]["source"], "edited")
-            with closing(sqlite3.connect(pipeline.database)) as db:
-                self.assertEqual(db.execute("SELECT status FROM reels WHERE id=?", (third,)).fetchone()[0], "review")
+            html = dashboard_view.settings(pipeline, form, "UTC")
+            self.assertIn('name="caption_preset"', html)
+            self.assertNotIn("kokoro_voice", html)
 
     def test_deno_preflight_rejects_old_binary(self):
         with patch("tools.pc_acquisition.subprocess.run", return_value=Mock(stdout="deno 2.2.9")):
@@ -112,3 +85,37 @@ class CaptionStyleTests(unittest.TestCase):
             markers = music_markers(track, 1, 5)
             self.assertTrue(any(abs(when - 2000) < 150 for when, _ in markers))
             self.assertTrue(all(when >= 0 for when, _ in markers))
+
+
+class ReviewPassFixTests(unittest.TestCase):
+    def test_genre_bank_does_not_depend_on_launch_folder(self):
+        import os
+        from resolve_pipeline import quotes
+        repo = Path(quotes.__file__).resolve().parents[1]
+        with TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("RESOLVE_GENRE_BANK", None)
+            seen = []
+            real_is_file = Path.is_file
+            def spy(path):
+                seen.append(path)
+                return False
+            cwd = os.getcwd()
+            os.chdir(folder)
+            try:
+                with patch.object(Path, "is_file", spy):
+                    quotes.genre_catalog()
+            finally:
+                os.chdir(cwd)
+            self.assertTrue(seen and all(path.is_absolute() and repo in path.parents for path in seen))
+
+    def test_ytdlp_upgrade_failure_does_not_stop_refresh(self):
+        import os
+        from tools import pc_acquisition
+        with patch.dict(os.environ, {"RESOLVE_SKIP_YTDLP_UPDATE": "0"}), \
+             patch("tools.pc_acquisition.subprocess.run", return_value=Mock(returncode=1, stderr="offline")) as run:
+            pc_acquisition.update_ytdlp()
+        self.assertIn("--upgrade", run.call_args.args[0])
+        with patch.dict(os.environ, {"RESOLVE_SKIP_YTDLP_UPDATE": "1"}), \
+             patch("tools.pc_acquisition.subprocess.run") as run:
+            pc_acquisition.update_ytdlp()
+        run.assert_not_called()

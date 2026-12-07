@@ -141,55 +141,33 @@ class NoSpeech(ValueError):
 
 
 class LocalReelBuilder:
-    """Prepare clean speech and render a local editorial preset."""
+    """Prepare clean speech and render the active formats (P, L, F4 and F1)."""
 
-    def __init__(self, *, hook, quote="", voice_script="", whisper_model=None, piper_model=None, voice="piper",
-                 kokoro_model=None, kokoro_voices=None, voice_id="af_heart",
-                 generate_captions=False, gemini_key=""):
-        if not (hook.strip() or generate_captions):
-            raise ValueError("Set a hook for the local format renderer")
-        self.hook, self.quote, self.voice_script = hook, quote, voice_script
-        self.whisper_model, self.piper_model = whisper_model, piper_model
+    def __init__(self, *, whisper_model=None, generate_captions=False, gemini_key=""):
+        self.whisper_model = whisper_model
         self.generate_captions, self.gemini_key = generate_captions, gemini_key
-        self.voice = voice
-        self.kokoro_model, self.kokoro_voices, self.voice_id = kokoro_model, kokoro_voices, voice_id
 
     def format_requirements(self):
         from importlib.util import find_spec
-        from shutil import which
 
         whisper = (self.whisper_model is not None
                    and (Path(self.whisper_model) / "model.bin").is_file()
                    and find_spec("faster_whisper") is not None)
-
-        if self.voice == "kokoro":
-            voice_ready = (find_spec("kokoro_onnx") is not None and bool(self.voice_id)
-                           and all(path and Path(path).is_file()
-                                   for path in (self.kokoro_model, self.kokoro_voices)))
-        else:
-            voice_ready = (self.voice == "piper" and which("piper") is not None and self.piper_model
-                           and Path(self.piper_model).is_file()
-                           and Path(str(self.piper_model) + ".json").is_file())
+        text = None if self.generate_captions else "Enable creator text."
         return {
-            "P": None if self.generate_captions else "Enable generated text.",
-            "L": None if self.generate_captions else "Enable generated text.",
+            "P": text, "L": text, "F4": text,
             "F1": None if whisper else "Configure a local Whisper model.",
-            "F2": None if self.quote.strip() or self.generate_captions else "Configure quote text.",
-            "F4": None if self.generate_captions else "Configure the experimental format renderer.",
-            "F3": next((reason for ready, reason in (
-                (whisper, "Configure a local Whisper model."),
-                (bool(self.voice_script.strip()), "Configure a voice script."),
-                (voice_ready, "Configure a local Kokoro or Piper engine and voice."),
-            ) if not ready), None),
+            "F2": "Retired format.", "F3": "Retired format.",
         }
 
-    def __call__(self, video, song, destination, format_id, *, speech_source=None, starts=(0, 0, 0), video_text=None, caption_preset=None, select_music=None, voice_id=None, aligned_words=None):
+    def __call__(self, video, song, destination, format_id, *, speech_source=None, starts=(0, 0, 0), video_text=None, caption_preset=None, select_music=None, aligned_words=None):
         from .captions import transcribe_local_words
-        from .tts import synthesize
 
+        if format_id in {"F2", "F3"}:
+            raise ValueError(f"{format_id} is retired.")
         if aligned_words is not None and format_id != "F1":
             raise ValueError("Pre-aligned source speech is only valid for F1.")
-        if format_id in {"F1", "F3"} and self.whisper_model is None and aligned_words is None:
+        if format_id == "F1" and self.whisper_model is None and aligned_words is None:
             raise ValueError("Configure a local Whisper model for speech formats")
         with TemporaryDirectory(dir=destination.parent) as directory:
             speech = Path(directory) / "speech.wav"
@@ -222,35 +200,18 @@ class LocalReelBuilder:
                                                        "start": passage.clip_start_ms / 1000,
                                                        "end": passage.clip_end_ms / 1000})
                     starts = (visual_start, offset, 0)
-            if format_id == "F3":
-                synthesize(self.voice_script, speech, engine=self.voice, piper_model=self.piper_model,
-                           kokoro_model=self.kokoro_model, kokoro_voices=self.kokoro_voices,
-                           voice=voice_id or self.voice_id)
-                voiceover = speech
-                words = transcribe_local_words(speech, self.whisper_model)
-                if words:
-                    duration = min(25, max(22, words[-1].end_ms / 1000 + 0.1))
-            render_reel(video, song, destination, format_id=format_id, hook=video_text["hook"] if video_text else self.hook,
-                        speaker=(video_text or {}).get("speaker", ""), quote=self.quote, words=words, voiceover=voiceover, duration=duration,
+            # F1 is speech captions only: no hook or other on-screen text.
+            render_reel(video, song, destination, format_id=format_id,
+                        hook="" if format_id == "F1" else (video_text or {}).get("hook", ""),
+                        speaker=(video_text or {}).get("speaker", ""), words=words, voiceover=voiceover, duration=duration,
                         video_start=starts[0], song_start=starts[1],
-                        text_lines=video_text["lines"] if video_text else (), caption_preset=caption_preset,
+                        text_lines=video_text["lines"] if video_text and format_id != "F1" else (), caption_preset=caption_preset,
                         long_approved=(video_text or {}).get("long_approved") is True)
 
 
-def configured_builder(settings, *, hook=None, quote="", voice_script="", whisper_model=None, piper_model=None):
-    def model_path(argument, name):
-        value = argument or settings.get(name)
-        return Path(value).expanduser() if value else None
-
-    hook = hook or ""
+def configured_builder(settings, *, whisper_model=None):
+    value = whisper_model or settings.get("RESOLVE_WHISPER_MODEL")
     return LocalReelBuilder(
         generate_captions=True, gemini_key=settings.get("GEMINI_API_KEY", ""),
-        hook=hook, quote=quote,
-        voice_script=voice_script or settings.get("RESOLVE_VOICE_SCRIPT", ""),
-        whisper_model=model_path(whisper_model, "RESOLVE_WHISPER_MODEL"),
-        piper_model=model_path(piper_model, "RESOLVE_PIPER_MODEL"),
-        voice="kokoro",
-        kokoro_model=model_path(None, "RESOLVE_KOKORO_MODEL"),
-        kokoro_voices=model_path(None, "RESOLVE_KOKORO_VOICES"),
-        voice_id=settings.get("RESOLVE_TTS_VOICE", "am_michael"),
+        whisper_model=Path(value).expanduser() if value else None,
     )

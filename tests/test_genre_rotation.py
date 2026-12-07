@@ -50,7 +50,7 @@ class RotationTest(TestCase):
             subprocess.run(["ffmpeg","-loglevel","error","-f","lavfi","-i","color=s=160x284:d=2:r=2",
                             "-threads","1",str(video)], check=True)
             subprocess.run(["ffmpeg","-loglevel","error","-f","lavfi","-i","sine=duration=2",str(audio)],check=True)
-            builder = LocalReelBuilder(hook="", generate_captions=True)
+            builder = LocalReelBuilder(generate_captions=True)
             pipeline = Pipeline(root/"dashboard", [], reel_builder=builder)
             with sqlite3.connect(pipeline.database) as db:
                 for kind, count, src in (("clip",11,video), ("song",6,audio)):

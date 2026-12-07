@@ -334,6 +334,21 @@ def local_counts(db):
         "WHERE l.kind=m.kind AND l.retired=0") if Path(path).is_file())
 
 
+def update_ytdlp():
+    """YouTube breaks old yt-dlp builds every few weeks, so upgrade before each run."""
+    if os.environ.get("RESOLVE_SKIP_YTDLP_UPDATE") == "1":
+        return
+    try:
+        result = subprocess.run([sys.executable, "-m", "pip", "--disable-pip-version-check", "--no-input",
+                                 "install", "--quiet", "--upgrade", "yt-dlp[default]"],
+                                capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"yt-dlp update skipped: {error}", file=sys.stderr)
+        return
+    if result.returncode:
+        print("yt-dlp update failed, continuing with the installed version:\n" + result.stderr[-800:], file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("probe", "refresh", "local"))
@@ -353,6 +368,7 @@ def main():
         parser.error("--output is required")
     if os.name != "nt":
         parser.error("Acquisition runs on the designated Windows PC.")
+    update_ytdlp()
     if find_spec("yt_dlp") is None:
         parser.error("Install yt-dlp in the Windows acquisition virtual environment.")
     for binary in ("ffmpeg", "ffprobe"):

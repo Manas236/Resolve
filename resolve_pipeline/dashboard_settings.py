@@ -10,7 +10,6 @@ DEFAULTS = {
     "mode": "approval",
     "refresh_cadence": "weekly",
     "format_weights": "3,0,0,1,4,4",
-    "kokoro_voice": "am_michael",
     "caption_preset": "anton",
 }
 
@@ -36,7 +35,6 @@ def validate_settings(values):
         weights[1:3] = [0, 0]
     if len(weights) != 6 or not any(weights) or any(not 0 <= weight <= 100 for weight in weights):
         raise ValueError("Provide six format weights from 0 to 100 with at least one positive")
-    if not re.fullmatch(r"[a-z]{2}_[a-z0-9_]+", values.get("kokoro_voice", "am_michael")):
-        raise ValueError("Enter a Kokoro voice ID such as am_michael.")
+    values = {key: value for key, value in values.items() if key != "kokoro_voice"}
     return {**values, "posting_slots": ",".join(sorted(slots)), "volume": str(volume),
             "format_weights": ",".join(map(str, weights))}

@@ -1,5 +1,15 @@
 # Resolve progress
 
+## 7 December review pass (Claude)
+
+- F1 is speech captions only. The builder always renders it with no hook or extra lines, and the `--hook`/`--quote` overrides are gone.
+- Removed AI and slogan text sources: `caption_bank.txt`, `poetic_bank.txt`, Gemini caption and poetic generation, and the published literary `quotes.jsonl`. On-screen text for P, L and F4 comes only from approved creator texts. `gemini_json` stays for passage, mood and ranking calls.
+- F2 and F3 are retired and cannot be queued. Removed the Kokoro/Piper TTS engine, `tts_benchmark.py`, `render_baseline.py`, the Kokoro voice setting and the related .env keys. The format-weight slots stay so saved settings still load. Caption preset previews are kept.
+- Removed the retired server probe runner (`tools/server_runner.sh`, `jobs/next_job.json`). `tools/m0_probe.py` stays because Windows acquisition imports it.
+- The creator text bank is read from the checkout's `state/genre_quotes`, where the harvester writes, rather than the folder the dashboard is launched from. `RESOLVE_GENRE_BANK` still overrides.
+- Windows acquisition upgrades yt-dlp before every probe, refresh and local run. If the upgrade fails it continues on the installed version. Set `RESOLVE_SKIP_YTDLP_UPDATE=1` to skip it.
+- NEEDS_MANAS.md now lists only current steps.
+
 ## 1 December follow-up after 0e9871b5
 
 The old sample command required the whole production bank and allowed a creator to return in slot six. Samples now plan one approved creator per text reel across the entire batch. The daily reservation and scheduler enforce the production bank independently, including dry runs and pending deliveries. Review reports both gates.

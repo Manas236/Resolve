@@ -17,11 +17,9 @@ def main():
     parser.add_argument("--speech", type=Path)
     parser.add_argument("--formats", nargs="+", choices=("P","L","F1","F4"), default=["P","L","F1","F4"])
     parser.add_argument("--whisper-model", type=Path)
-    parser.add_argument("--voice-script", default="")
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     args = parser.parse_args()
-    builder = configured_builder(read_env_file(args.env_file) | dict(os.environ), whisper_model=args.whisper_model,
-                                 voice_script=args.voice_script)
+    builder = configured_builder(read_env_file(args.env_file) | dict(os.environ), whisper_model=args.whisper_model)
     if bool(args.video) != bool(args.song):
         parser.error("Supply both --video and --song or use the imported library.")
     pipeline = Pipeline(args.state, [args.video] if args.video else [], reel_builder=builder)

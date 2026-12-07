@@ -110,6 +110,6 @@ The PC writes a ZIP with verified media and a SHA-256 manifest. SCP uploads to a
 
 P displays a full sourced paragraph. L displays a short line. F4 reveals the second part of an approved natural turn near a musical transition. F1 uses real speech. P, L and F4 use verbatim English text from published reflective creator reels. Reviewers check the source and the writing before approving. Creator attribution stays in Review. The Windows setup and six-sample command are in the first section of NEEDS_MANAS.md.
 
-Review shows how the text or transcript matched the music and training footage. New PC bundles carry CLIP mood labels plus measured frame brightness and motion. Earlier bundles remain usable. P and L favor longer-held text, and F4 enters the bandit at a low initial weight. F2 and F3 remain available for manual legacy work. Kokoro is optional.
+Review shows how the text or transcript matched the music and training footage. New PC bundles carry CLIP mood labels plus measured frame brightness and motion. Earlier bundles remain usable. P and L favor longer-held text, and F4 enters the bandit at a low initial weight. F2 and F3 are retired and cannot be queued. F1 shows speech captions only, with no hook. On-screen text for P, L and F4 comes only from approved creator texts.
 
 Use `python -m tools.render_format_samples --help` for the two-per-format Review batch. Local samples stay outside the posting queue. Install Deno on the Windows acquisition PC as documented in NEEDS_MANAS.md.

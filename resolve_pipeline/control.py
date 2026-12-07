@@ -20,7 +20,7 @@ from .downloader import DownloadExhausted, DownloadRequest, Downloader, Registry
 from .bundles import schema
 from .reels import NoSpeech
 from .speech_edit import music_distance, song_tags
-from .reel_text import checked_text, choose_text, normalized
+from .reel_text import checked_text, normalized
 from . import quotes
 from .framing import render_vertical
 from .performance import Performance
@@ -277,22 +277,7 @@ class Pipeline:
                     text = quotes.select_genre(format_id, used, recent, states)
                 db.execute("UPDATE reels SET video_text=? WHERE id=?", (json.dumps(text), reel_id))
             return text
-        hook = getattr(self.reel_builder, "hook", "")
-        quote = getattr(self.reel_builder, "quote", "")
-        hook = hook if isinstance(hook, str) else ""
-        quote = quote if isinstance(quote, str) and format_id == "F2" else ""
-        if format_id in {"P", "L", "F4"}:
-            hook = quote = ""
-        if quote and len(quote.splitlines()) == 1:
-            raise ValueError("--quote needs two to four short lines separated by newlines.")
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            text = choose_text(format_id, self._recent_video_text(db, reel_id), context=context)
-            if hook or quote:
-                text = checked_text(hook or text["hook"], quote.splitlines() if quote else text["lines"],
-                                    format_id) | {"source": "override"}
-            db.execute("UPDATE reels SET video_text=? WHERE id=?", (json.dumps(text), reel_id))
-        return text
+        raise ValueError(f"{format_id} has no on-screen text source. F1 shows speech captions only.")
 
     def posting_queue(self):
         with closing(sqlite3.connect(self.database)) as db:
@@ -325,7 +310,7 @@ class Pipeline:
         if type(count) is not int or not 1 <= count <= 20:
             raise ValueError("Choose between 1 and 20 reels")
         if format_id not in ("auto", *FORMATS):
-            raise ValueError("Choose Auto, P, L, F1, F4, or a legacy format")
+            raise ValueError("Choose Auto, P, L, F1 or F4")
         if format_id != "auto" and self.reel_builder is None:
             raise ValueError("Configure the format renderer before selecting a format")
         weights = tuple(map(int, self.settings()["format_weights"].split(",")))
@@ -527,8 +512,6 @@ class Pipeline:
                         if video_text is None:
                             video_text = self._reserve_video_text(db, reel_id, format_id, context, planned_text)
                         styling = {"video_text": video_text, "caption_preset": self.settings()["caption_preset"]}
-                    if format_id == "F3" and styling:
-                        styling["voice_id"] = self.settings()["kokoro_voice"]
                     if format_id == "F1":
                         voice = db.execute("""SELECT library.path,metadata FROM library LEFT JOIN imported_media
                             USING(path) WHERE library.kind='speech' AND retired=0 AND (?=0 OR metadata IS NOT NULL)
