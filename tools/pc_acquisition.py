@@ -462,6 +462,13 @@ def main():
                 counts = local_counts(db)
             limits = {kind: max(0, target-counts.get(kind,0)) for kind,target in (("clip",30),("song",20),("speech",0))}
         mix = None
+        if settings.get("RESOLVE_PC_TEXT_MIX"):
+            # Server refresh: the approved bank lives on the server, so pass its mix in,
+            # e.g. RESOLVE_PC_TEXT_MIX=quiet:31,intense:6 from music_audit --texts families.
+            try:
+                mix = Counter({k.strip(): int(v) for k, v in (part.split(":") for part in settings["RESOLVE_PC_TEXT_MIX"].split(","))})
+            except ValueError:
+                parser.error("RESOLVE_PC_TEXT_MIX must look like quiet:31,intense:6")
         if local:
             # Same classifier as rendering (Gemini when the key is set), so targets match Review.
             from resolve_pipeline.reels import configured_builder

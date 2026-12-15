@@ -170,7 +170,7 @@ def inspect_batch(pipeline, formats=OFFICE_FORMATS, *, imported=True):
         else:
             plan = None
             moods = sorted({q["mood"] for pool in pools.values() for q in pool if "mood" in q})
-            issues.append("No complete music assignment after rotation. Need distinct viral cuts matching mood and energy for "
+            issues.append("No complete music assignment after rotation. Need distinct usable cuts (replay or structural) matching mood and energy for "
                           + ", ".join(moods) + ".")
     if plan is None and not issues:
         for more in range(1, len(formats)+1):

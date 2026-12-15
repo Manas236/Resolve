@@ -1,5 +1,12 @@
 # Resolve progress
 
+## 15 December 2026 (follow-up) — F4 crash fixed, structural cuts, mix-based targets
+
+See DECISIONS.md for the reasoning. Commits on main: F4 crash fix (jit_guard), mix-based family targets (music_plan, Review section, acquisition targets), structural cut + seed-list ordering + 4 playlists, office PC prompt.
+
+- F4 segfault: reproduced and fixed at the cause (corrupted shared Numba cache from concurrent writers). Regression test tests/test_jit_guard.py spawns concurrent cold starts then warm starts. No NUMBA_CACHE_DIR or OPENBLAS workaround needed any more.
+- Still unproven until the office run: how many quiet songs actually get a replay vs structural cut, how good the structural cuts sound on real music, real library counts, and the 5 proof renders. NEEDS_MANAS.md has the single prompt; its report covers all of these.
+
 ## 15 December 2026 — Music gate and proof handoff
 
 Reproduced standard reflective 0.27 → aggressive 0.94 on 84043fc before coding. DECISIONS.md records the diagnosis and alternatives. All active formats now check the selected song before encoding. The text planner reserves compatible distinct songs, and F1 checks its selected passage. Review shows both moods, energies, title and reason. A failed match leaves no song assignment, MP4 or performance attribution. Approved words, the 15-creator/20% gates and standard 20–25 seconds are unchanged.

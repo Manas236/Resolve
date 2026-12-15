@@ -4,7 +4,7 @@ librosa compiles Numba code on first use and caches it on disk. When two
 processes write that cache at the same time it can be left corrupted, and from
 then on every process that loads it segfaults. That only clears once the cache
 is deleted. Reproduced 15 Dec 2026: 4 concurrent cold starts corrupted the cache
-in 5 of 6 rounds and every later warm start crashed (exit 139). A single writer
+in 4 of 6 rounds and every warm start after those rounds crashed (exit 139). A single writer
 never crashed. On the office PC the dashboard, a render CLI and acquisition can
 all touch librosa at once.
 

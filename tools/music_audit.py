@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-from resolve_pipeline import quotes
+from resolve_pipeline import music_plan, quotes
 from resolve_pipeline.config import read_env_file
 from resolve_pipeline.control import Pipeline
 from resolve_pipeline.reels import configured_builder
@@ -67,7 +67,9 @@ def approved_texts(pipeline):
             continue
         tags = pipeline.classify_text(q)
         rows.append(dict(id=key, stored=q.get("mood"), **tags))
-    return {"approved":len(rows), "classified":distribution(rows),
+    families = Counter(music_plan.text_family(q) or "unclassified" for q in rows)
+    return {"approved":len(rows), "families": dict(families), "family_targets": music_plan.targets(families),
+            "classified":distribution(rows),
             "changed":[q for q in rows if q["stored"] != q["mood"]], "texts":rows}
 
 

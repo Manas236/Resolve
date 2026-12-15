@@ -60,7 +60,7 @@ class JitGuardTests(unittest.TestCase):
 
     @unittest.skipUnless(has_librosa(), "librosa not installed")
     def test_concurrent_cold_starts_do_not_corrupt_the_cache(self):
-        # Unguarded, 4 concurrent cold starts corrupted the cache in 5 of 6 rounds
+        # Unguarded, 4 concurrent cold starts corrupted the cache in 4 of 6 rounds
         # and every later warm start segfaulted (exit 139).
         with tempfile.TemporaryDirectory() as tmp:
             song = Path(tmp) / "song.wav"
