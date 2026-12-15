@@ -49,7 +49,8 @@ class FollowupTests(unittest.TestCase):
                     pipeline.set_quote_state(key,"active")
                 self.assertTrue(inspect_batch(pipeline,imported=False)[1])
                 rows["5"]["creator"] = "5"
-                self.assertFalse(inspect_batch(pipeline,imported=False)[1])
+                # Empty files are not usable music, even for standard-duration reels.
+                self.assertIn("No complete music assignment", str(inspect_batch(pipeline,imported=False)[1]))
                 rows["0"]["text"] = "word "*105
                 self.assertTrue(inspect_batch(pipeline,imported=False)[1])
                 pipeline.set_quote_state("0","long")

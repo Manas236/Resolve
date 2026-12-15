@@ -42,6 +42,7 @@ class OfficeBatchTests(unittest.TestCase):
                         subprocess.run(["ffmpeg","-nostdin","-v","error","-f","lavfi","-i",signal,
                                         "-threads","1",str(path)],check=True)
                         assets.append((path,dict(source=f"fixture:{kind}{i}",kind=kind,timestamp=0,duration=22,
+                                            timestamp_method="youtube_replay",genre="ambient",
                                             content="physical_training",vision={"mood":{"label":"training","intensity":.4}},
                                             music_tags={"mood":"reflective","energy":.4})))
                 bundle = root / "office.zip"

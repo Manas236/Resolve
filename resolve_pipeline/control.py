@@ -19,7 +19,8 @@ from .dashboard_settings import DEFAULTS, validate_settings
 from .downloader import DownloadExhausted, DownloadRequest, Downloader, Registry
 from .bundles import schema
 from .reels import NoSpeech
-from .speech_edit import music_distance, song_tags
+from .speech_edit import (QUIET_MOODS, TAG_VERSION, VIRAL_METHODS, match_distance,
+                          song_start, song_tags, text_mood)
 from .reel_text import checked_text, normalized
 from . import quotes
 from .framing import render_vertical
@@ -35,6 +36,7 @@ class Pipeline:
         self.directory.mkdir(parents=True, exist_ok=True)
         self.downloader = downloader if downloader is not None else Downloader(Registry(()), {}, self.directory / "downloads")
         self.reel_builder = reel_builder
+        self._text_moods = {}
         self.database = self.directory / "reels.sqlite3"
         self.render_lock = Lock()
         self.lifecycle = Lock()
@@ -342,12 +344,11 @@ class Pipeline:
                 music = {path: json.loads(meta) for path, meta in db.execute(
                     "SELECT path,metadata FROM imported_media WHERE kind='song'")}
                 songs.sort(key=lambda row: (row[2] not in music,
-                    music.get(row[2], {}).get("genre") not in {"phonk", "gym_edit"},
                     -row[1], -feedback.get(row[0], 1),
                     -music.get(row[2], {}).get("source_appearances", 0)))
                 if production_only:
                     songs = [row for row in songs if row[2] in music]
-                if not songs:
+                if not songs and not getattr(self.reel_builder, "generate_captions", False):
                     raise ValueError("Add an active song before rendering")
             if production_only and not db.execute(
                     "SELECT 1 FROM library JOIN imported_media USING(path) WHERE library.kind='speech' "
@@ -374,7 +375,7 @@ class Pipeline:
             for offset in range(count):
                 selected = format_id
                 if format_id == "auto":
-                    selected = choose_format(weights, observations) if songs else None
+                    selected = choose_format(weights, observations) if self.reel_builder else None
                 song_id = songs[offset % len(songs)][0] if songs else None
                 cursor = db.execute(
                     "INSERT INTO reels(source,status,format_id,song_id) VALUES (?, 'queued', ?, ?)",
@@ -427,7 +428,14 @@ class Pipeline:
                   if tags else "No clip in this library has mood tags yet; retained the queued training clip.")
         return identifier, Path(name), segment_starts([meta])[0] if meta else 0, reason
 
-    def song_options(self, db, production):
+    def classify_text(self, row):
+        key = getattr(self.reel_builder, "gemini_key", "")
+        signature = (row["text"], str(row.get("mood")), str(row.get("energy")), bool(key))
+        if signature not in self._text_moods:
+            self._text_moods[signature] = text_mood(row["text"], key, row)
+        return self._text_moods[signature]
+
+    def song_options(self, db, production, *, include_unverified=False):
         rows = db.execute("""SELECT library.id,library.path,imported_media.metadata FROM library
                              LEFT JOIN imported_media USING(path)
                              WHERE library.kind='song' AND retired=0
@@ -437,42 +445,55 @@ class Pipeline:
         for asset_id, name, raw in rows:
             path = Path(name)
             metadata = json.loads(raw) if raw else {}
+            if raw and not include_unverified and metadata.get("timestamp_method") not in VIRAL_METHODS:
+                continue
             title = metadata.get("title") or path.stem
             try:
                 stat = path.stat()
-                key = self.reel_builder.gemini_key
-                fingerprint = f"poetic:{metadata.get('genre', '')}:{stat.st_mtime_ns}:{stat.st_size}:{title}:{bool(key)}"
+                start = song_start(metadata) if raw else 0
+                label = title + " " + metadata.get("genre", "")
+                fingerprint = f"cut:{TAG_VERSION}:{start}:{stat.st_mtime_ns}:{stat.st_size}:{label}"
                 cached = db.execute("SELECT tags FROM song_moods WHERE path=? AND fingerprint=?",
                                     (name, fingerprint)).fetchone()
-                tags = json.loads(cached[0]) if cached else metadata.get("music_tags") or song_tags(path, title + " " + metadata.get("genre", ""), key)
+                tags = json.loads(cached[0]) if cached else song_tags(path, label, start=start)
                 if not cached:
                     with db:
                         db.execute("INSERT OR REPLACE INTO song_moods VALUES(?,?,?)",
                                    (name, fingerprint, json.dumps(tags)))
-            except (OSError, subprocess.SubprocessError, ValueError):
+            except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
                 continue
-            options.append((asset_id,path,title,metadata,tags))
+            options.append((asset_id, path, title, metadata, tags))
         return options
 
     def _match_song(self, db, reel_id, speech, production, reserved=None):
         recent = {i for i, in db.execute("SELECT song_id FROM measured_reels ORDER BY reel_id DESC LIMIT 5")}
         matches = []
+        compatible = 0
         for option in self.song_options(db, production):
-            asset_id = option[0]
-            if asset_id in recent or (reserved is not None and asset_id != reserved):
+            distance = match_distance(speech, option[-1])
+            if distance is None:
                 continue
-            distance = music_distance(speech, option[-1])
-            if not speech.get("extended") or distance <= .25:
+            compatible += 1
+            if option[0] not in recent and (reserved is None or option[0] == reserved):
                 matches.append((distance, *option))
         if not matches:
-            raise ValueError("No close mood and energy match for this extended reel." if speech.get("extended") else "No usable song could be matched to the speech.")
+            family = "quiet" if speech["mood"] in QUIET_MOODS else "intense"
+            detail = ("Compatible songs are in rotation or the reservation changed." if compatible else
+                      f"Import {family} music with a verified viral cut and similar energy.")
+            reason = f"Music blocked for {speech['mood']} ({speech['energy']:.2f}). {detail}"
+            with db:
+                db.execute("UPDATE reels SET song_id=NULL, music_decision=? WHERE id=?",
+                           (json.dumps(speech | {"blocked": True, "reason": reason}), reel_id))
+            raise ValueError(reason)
         distance, asset_id, path, title, metadata, tags = min(matches, key=lambda row: row[0])
+        offset = song_start(metadata) if metadata else 0
+        similarity = "Same mood" if speech["mood"] == tags["mood"] else "Related moods"
+        reason = f"{similarity}, energy gap {abs(speech['energy'] - tags['energy']):.2f} at {offset:.1f}s."
         decision = speech | {"song": title, "song_tags": tags, "distance": round(distance, 3),
-                             "reason": "Closest available song by editorial mood and measured energy."}
+                             "reason": reason, "song_start": offset, "timestamp_method": metadata.get("timestamp_method")}
         with db:
             db.execute("UPDATE reels SET song_id=?, music_decision=? WHERE id=?",
                        (asset_id, json.dumps(decision), reel_id))
-        offset = segment_starts([metadata])[0] if metadata else 0
         return path, offset
 
     def _render(self, reel_id, planned_text=None):
@@ -496,13 +517,16 @@ class Pipeline:
                         raise RuntimeError("Configured reel renderer is unavailable")
                     song = db.execute("SELECT path FROM library WHERE id=?", (song_id,)).fetchone()
                     clip = db.execute("SELECT id FROM library WHERE path=?", (source,)).fetchone()
+                    # No provisional song is needed to classify an approved text or speech.
+                    if song is None and getattr(self.reel_builder, "generate_captions", False) is True:
+                        song = ("",)
                     if song is None or clip is None:
                         raise ValueError("A reel media source is no longer available")
                     args = (Path(source), Path(song[0]), self.directory / f"{reel_id}.mp4", format_id)
                     imported = {path: json.loads(metadata) for path, metadata in db.execute(
                         "SELECT path,metadata FROM imported_media WHERE (path=? AND kind='clip') OR (path=? AND kind='song')",
                         (source, song[0]))}
-                    production = len(imported) == 2
+                    production = source in imported and (song[0] in imported or not song[0])
                     styling = {}
                     if getattr(self.reel_builder, "generate_captions", False) is True and format_id != "F1":
                         context = imported.get(source, {}).get("title") or "gym training"
@@ -520,7 +544,7 @@ class Pipeline:
                                             (planned_text or {}).get("speech_source"))).fetchone()
                         if not voice:
                             raise NoSpeech("F1 skipped: add a separate speech source.")
-                        starts = segment_starts([imported[source], imported[song[0]]]) if production else (0, 0, 0)
+                        starts = segment_starts([imported[source]]) if production else (0, 0, 0)
                         def select_music(mood):
                             nonlocal clip
                             clip_id, video, start, reason = self._match_footage(db, mood, production, source)
@@ -536,8 +560,8 @@ class Pipeline:
                         song_id = db.execute("SELECT song_id FROM reels WHERE id=?", (reel_id,)).fetchone()[0]
                     elif format_id in {"P", "L", "F4"} and styling:
                         from .poetry import reading_seconds
-                        mood = {"extended": reading_seconds(video_text["text"], format_id) > 25, "mood": video_text["mood"], "energy": video_text["energy"],
-                                "passage_reason": video_text["theme"]}
+                        mood = self.classify_text(video_text) | {
+                            "extended": reading_seconds(video_text["text"], format_id) > 25}
                         clip_id, video, start, reason = self._match_footage(db, mood, production, source)
                         clip = (clip_id,)
                         path, offset = self._match_song(db, reel_id, mood | {"footage_reason": reason}, production,

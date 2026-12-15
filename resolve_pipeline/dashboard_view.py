@@ -77,7 +77,7 @@ def review(pipeline, form):
             text = video_texts[reel_id]
             edit += f"<blockquote>{escape(' '.join([text['hook'], *text['lines']]))}</blockquote>"
             if text.get("speaker"):
-                edit += f'<a href="{escape(text["url"])}">{escape(text["speaker"])}</a>'
+                edit += f'<a href="{escape(text.get("url", ""))}">{escape(text["speaker"])}</a>'
         elif reel_id in video_texts:
             text = video_texts[reel_id]
             hook = escape(text["hook"])
@@ -88,13 +88,18 @@ def review(pipeline, form):
                    if format_id in {"F2", "F4"} else ""), "Save text and render for review") + '</details>'
         if reel_id in decisions:
             decision = decisions[reel_id]
-            music = decision["song_tags"]
+            music = decision.get("song_tags", {})
+            edit += (f'<p><strong>Text mood</strong> {escape(decision["mood"])} ({decision["energy"]:.2f})'
+                     f' · <strong>Song mood</strong> {escape(music.get("mood", "No match"))}')
+            if music:
+                edit += f' ({music["energy"]:.2f}) · {escape(decision["song"])}'
+            edit += '</p>'
+            if not decision.get("blocked"):
+                edit += f'<p>{escape(decision["reason"])}</p>'
             edit += ('<details><summary>Music and footage match</summary>'
-                     f'<p>{escape(decision.get("transcript", ""))}</p><p>{escape(decision["mood"])} · {escape(decision.get("footage_reason", ""))}'
-                     f' · {escape(decision["passage_reason"])}</p>'
-                     f'<p>{escape(decision["song"])} · {escape(music["mood"])} · {music["bpm"]} BPM'
-                     f' · energy {music["energy"]} · {escape(music["mood_source"])}</p>'
-                     f'<p>{escape(decision["reason"])} Match distance {decision["distance"]}.</p></details>')
+                     f'<p>{escape(decision.get("transcript", ""))}</p>'
+                     f'<p>{escape(decision.get("passage_reason", ""))} {escape(decision.get("footage_reason", ""))}</p>'
+                     f'<p>{escape(music.get("mood_source", ""))} {escape(decision.get("timestamp_method") or "")}</p></details>')
         cards.append(
             f'<article class="card reel-card" tabindex="0" data-reel="{reel_id}" data-state="{state}">'
             f'{media}<div><span class="badge">{escape(format_id or "Local preview")}</span> '

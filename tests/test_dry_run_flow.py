@@ -34,7 +34,7 @@ class DryRunFlowTest(unittest.TestCase):
             write_bundle(bundle, [
                 (source, {"kind": "clip", "content": "physical_training", "source": "fixture:clip",
                           "timestamp": 0, "duration": 22}),
-                (song, {"kind": "song", "genre": "phonk", "source": "fixture:song",
+                (song, {"kind": "song", "genre": "ambient", "timestamp_method": "youtube_replay", "source": "fixture:song",
                         "timestamp": 0, "duration": 22}),
             ])
             refresh = RefreshJobs(
