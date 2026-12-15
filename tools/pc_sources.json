@@ -6,27 +6,103 @@
     "https://open.spotify.com/embed/playlist/7id2MqDNGaebcgGufiAEtb",
     "https://open.spotify.com/embed/playlist/1EvJLdyjJuYUxxwUTnUwFV",
     "https://open.spotify.com/embed/playlist/2y2NGgjkbAm11Auw3YZqZZ",
-    "https://open.spotify.com/embed/playlist/37i9dQZF1DX17GkScaAekA"
+    "https://open.spotify.com/embed/playlist/37i9dQZF1DX17GkScaAekA",
+    "https://open.spotify.com/embed/playlist/4p6RfR8tMW30BA1263mtme",
+    "https://open.spotify.com/embed/playlist/4ygXKlj3M5mVMtOHpNfMlT",
+    "https://open.spotify.com/embed/playlist/5XMPNFBpAD58MqMvfCXkFZ",
+    "https://open.spotify.com/embed/playlist/1NW554bqb4WSQ5ytgvjIDi"
   ],
   "published_tracks": [
-    ["snowfall", "Øneheart", "ambient"],
-    ["Resonance", "HOME", "ambient"],
-    ["Aruarian Dance", "Nujabes", "lo-fi"],
-    ["Experience", "Ludovico Einaudi", "dark academia"],
-    ["Nuvole Bianche", "Ludovico Einaudi", "dark academia"],
-    ["Idea 10", "Gibran Alcocer", "melancholic"],
-    ["Idea 22", "Gibran Alcocer", "melancholic"],
-    ["Je te laisserai des mots", "Patrick Watson", "melancholic"],
-    ["Jacob and the Stone", "Emile Mosseri", "ambient"],
-    ["Merry-Go-Round of Life", "Joe Hisaishi", "dark academia"],
-    ["Gymnopédie No. 1", "Erik Satie", "piano"],
-    ["Sweden", "C418", "ambient"],
-    ["Chamber of Reflection", "Mac DeMarco", "melancholic"],
-    ["Space Song", "Beach House", "melancholic"],
-    ["The Night We Met", "Lord Huron", "melancholic"],
-    ["Affection", "Jinsang", "lo-fi"],
-    ["i was only temporary", "my head is empty", "ambient"],
-    ["Memory Reboot", "VØJ", "melancholic"]
+    [
+      "snowfall",
+      "Øneheart",
+      "ambient"
+    ],
+    [
+      "Resonance",
+      "HOME",
+      "ambient"
+    ],
+    [
+      "Aruarian Dance",
+      "Nujabes",
+      "lo-fi"
+    ],
+    [
+      "Experience",
+      "Ludovico Einaudi",
+      "dark academia"
+    ],
+    [
+      "Nuvole Bianche",
+      "Ludovico Einaudi",
+      "dark academia"
+    ],
+    [
+      "Idea 10",
+      "Gibran Alcocer",
+      "melancholic"
+    ],
+    [
+      "Idea 22",
+      "Gibran Alcocer",
+      "melancholic"
+    ],
+    [
+      "Je te laisserai des mots",
+      "Patrick Watson",
+      "melancholic"
+    ],
+    [
+      "Jacob and the Stone",
+      "Emile Mosseri",
+      "ambient"
+    ],
+    [
+      "Merry-Go-Round of Life",
+      "Joe Hisaishi",
+      "dark academia"
+    ],
+    [
+      "Gymnopédie No. 1",
+      "Erik Satie",
+      "piano"
+    ],
+    [
+      "Sweden",
+      "C418",
+      "ambient"
+    ],
+    [
+      "Chamber of Reflection",
+      "Mac DeMarco",
+      "melancholic"
+    ],
+    [
+      "Space Song",
+      "Beach House",
+      "melancholic"
+    ],
+    [
+      "The Night We Met",
+      "Lord Huron",
+      "melancholic"
+    ],
+    [
+      "Affection",
+      "Jinsang",
+      "lo-fi"
+    ],
+    [
+      "i was only temporary",
+      "my head is empty",
+      "ambient"
+    ],
+    [
+      "Memory Reboot",
+      "VØJ",
+      "melancholic"
+    ]
   ],
   "song_articles": [
     "https://www.nolimitsphonk.com/tools/music-for-video/"
@@ -47,10 +123,15 @@
     "https://open.spotify.com/embed/playlist/7id2MqDNGaebcgGufiAEtb": "sad phonk",
     "https://open.spotify.com/embed/playlist/1EvJLdyjJuYUxxwUTnUwFV": "slowed reverb",
     "https://open.spotify.com/embed/playlist/2y2NGgjkbAm11Auw3YZqZZ": "melancholic",
-    "https://open.spotify.com/embed/playlist/37i9dQZF1DX17GkScaAekA": "dark academia"
+    "https://open.spotify.com/embed/playlist/37i9dQZF1DX17GkScaAekA": "dark academia",
+    "https://open.spotify.com/embed/playlist/4p6RfR8tMW30BA1263mtme": "slowed reverb",
+    "https://open.spotify.com/embed/playlist/4ygXKlj3M5mVMtOHpNfMlT": "slowed reverb",
+    "https://open.spotify.com/embed/playlist/5XMPNFBpAD58MqMvfCXkFZ": "slowed reverb",
+    "https://open.spotify.com/embed/playlist/1NW554bqb4WSQ5ytgvjIDi": "piano"
   },
   "cinematic_searches": [
     "cinematic rainy city at night slow walking atmospheric b roll",
     "solitary figure dusk dark cinematic landscape b roll"
-  ]
+  ],
+  "published_tracks_note": "Seed list only: tried after the live playlist feeds, when a family is still short."
 }

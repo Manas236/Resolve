@@ -23,14 +23,34 @@ class DiscoveryMusicTests(unittest.TestCase):
         events = []
         result = pc_discovery.discover(cfg, [], set(), lambda _: "", lambda _: hits, events=events)
         self.assertEqual([x["genre"] for x in result], ["ambient"])
-        self.assertEqual(events[-1]["parsed_tracks"],0)
-        self.assertEqual(events[0]["result"],"matched")
+        self.assertEqual(events[0]["parsed_tracks"],0)
+        self.assertEqual(events[-1]["result"],"matched")
+        self.assertEqual(result[0]["discovered_via"],"seed_list")
 
-    def test_energy_is_not_a_viral_timestamp(self):
-        with patch.object(pc, "probe_replay", return_value={"status":"none"}), patch.object(pc,"acquire") as get:
-            with self.assertRaisesRegex(ValueError,"no_viral_replay"):
-                pc.checked_asset(dict(kind="song", source="https://youtu.be/abcdefghijk"), None)
-            get.assert_not_called()
+    def test_seed_list_only_fills_in_after_live_feeds(self):
+        entries = [dict(kind="song", source=f"s{i}", genre="ambient", discovered_via="seed_list") for i in range(2)]
+        entries += [dict(kind="song", source="p1", genre="slowed reverb", discovered_via="playlist"),
+                    dict(kind="song", source="p2", genre="phonk", discovered_via="playlist")]
+        order = [e["source"] for e in pc_discovery.balanced_entries(entries)]
+        self.assertEqual(order[-2:], ["s0", "s1"])
+
+    def test_song_without_replay_gets_a_labelled_structural_cut_never_energy(self):
+        verified = type("V", (), {"duration_seconds": 200})()
+        item = dict(kind="song", source="https://youtu.be/abcdefghijk")
+        with patch.object(pc, "probe_replay", return_value={"status":"none"}), \
+                patch.object(pc, "acquire", return_value=Path("song.m4a")), \
+                patch.object(pc, "verify_asset", return_value=verified), \
+                patch.object(pc, "probe_energy") as energy:
+            with patch.object(pc, "structural_cut", return_value=dict(
+                    start_seconds=41.5, detail="main repeated section, first full statement", repeat_score=.3)):
+                _, meta, _ = pc.checked_asset(item, None)
+            self.assertEqual((meta["timestamp_method"], meta["timestamp"]), ("structural_section", 41.5))
+            self.assertEqual((meta["cut_detail"], meta["replay_status"]),
+                             ("main repeated section, first full statement", "none"))
+            with patch.object(pc, "structural_cut", return_value=None):
+                with self.assertRaisesRegex(ValueError, "no_defensible_cut"):
+                    pc.checked_asset(item, None)
+            energy.assert_not_called()
 
     def test_weekly_batch_counts_measured_families_and_reports_skips(self):
         with tempfile.TemporaryDirectory() as folder:

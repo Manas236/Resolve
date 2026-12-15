@@ -114,6 +114,12 @@ def review(pipeline, form):
                      f' · <strong>Song mood</strong> {escape(music.get("mood", "No match"))}')
             if music:
                 edit += f' ({music["energy"]:.2f}) · {escape(decision["song"])}'
+                cut = ("structural cut, no replay data: " + decision.get("cut_detail", "")
+                       if decision.get("timestamp_method") == "structural_section"
+                       else f"cut: {decision.get('timestamp_method') or 'unknown'}")
+                via = {"playlist": "from a playlist feed", "seed_list": "from the seed list",
+                       "article": "from an article", "pin": "pinned"}.get(decision.get("discovered_via"), "")
+                edit += f' · <span class="badge">{escape(cut)}</span>' + (f' <span class="badge">{escape(via)}</span>' if via else "")
             edit += '</p>'
             if not decision.get("blocked"):
                 edit += f'<p>{escape(decision["reason"])}</p>'

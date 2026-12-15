@@ -511,7 +511,8 @@ class Pipeline:
         similarity = "Same mood" if speech["mood"] == tags["mood"] else "Related moods"
         reason = f"{similarity}, energy gap {abs(speech['energy'] - tags['energy']):.2f} at {offset:.1f}s."
         decision = speech | {"song": title, "song_tags": tags, "distance": round(distance, 3),
-                             "reason": reason, "song_start": offset, "timestamp_method": metadata.get("timestamp_method")}
+                             "reason": reason, "song_start": offset, "timestamp_method": metadata.get("timestamp_method"),
+                             "cut_detail": metadata.get("cut_detail"), "discovered_via": metadata.get("discovered_via")}
         with db:
             db.execute("UPDATE reels SET song_id=?, music_decision=? WHERE id=?",
                        (asset_id, json.dumps(decision), reel_id))

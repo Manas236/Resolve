@@ -36,7 +36,7 @@ class MusicPlanTests(unittest.TestCase):
             root = Path(folder)
             pipe = Pipeline(root, [])
             rows = [("youtube_replay", dict(mood="reflective", energy=.3)),
-                    ("structural_repeat", dict(mood="melancholic", energy=.35)),
+                    ("structural_section", dict(mood="melancholic", energy=.35)),
                     ("youtube_replay", None),
                     ("audio_energy", dict(mood="reflective", energy=.3))]
             with sqlite3.connect(pipe.database) as db:

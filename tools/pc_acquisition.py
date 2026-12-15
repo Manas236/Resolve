@@ -26,7 +26,8 @@ from resolve_pipeline.config import read_env_file
 from resolve_pipeline.downloader import CONTAINERS, DownloadRequest, validate_media
 from tools import pc_discovery, pc_vision
 from resolve_pipeline import music_plan
-from resolve_pipeline.speech_edit import song_family, song_start, song_tags
+from resolve_pipeline.music_cut import structural_cut
+from resolve_pipeline.speech_edit import STRUCTURAL_METHOD, song_family, song_start, song_tags
 from tools.music_audit import inventory
 from tools.m0_probe import (blocked_text, chosen_timestamp, convert, mp7_convert, probe_energy,
                             probe_replay, read_corpus, write_report, preview_result, NoRedirect, run_sample)
@@ -100,8 +101,8 @@ def checked_asset(item, directory):
     replay = probe_replay(url)
     if replay.get("status") == "challenge_detected" or replay.get("http_status") in {401, 403, 429}:
         raise ValueError("provider_challenge")
-    if kind == "song" and replay.get("status") != "peak":
-        raise ValueError("no_viral_replay")
+    # Songs without a replay peak are still downloaded and get a labelled structural cut
+    # (music_cut). Energy peaks never count as a cut for songs.
     try:
         media_path, route = acquire(url, kind, directory), "yt-dlp"
         verified = verify_asset(media_path, item)
@@ -115,14 +116,20 @@ def checked_asset(item, directory):
     energy = {} if kind == "song" else probe_energy(media_path)
     chosen = chosen_timestamp(replay, {}, {"status": "unavailable"}, {"status": "unavailable"},
                               {"duration_seconds": verified.duration_seconds, "energy": energy})
+    cut = {}
     if kind == "song" and (not chosen or chosen["method"] != "youtube_replay"):
-        raise ValueError("invalid_viral_replay")
+        structural = structural_cut(media_path)
+        if structural is None:
+            raise ValueError("no_defensible_cut")
+        chosen = {"method": STRUCTURAL_METHOD, "start_seconds": structural["start_seconds"]}
+        cut = {"cut_detail": structural["detail"], "repeat_score": structural["repeat_score"],
+               "replay_status": replay.get("status")}
     if chosen is None and kind != "clip":
         raise ValueError("no_usable_timestamp")
     return media_path, {**item, "duration": verified.duration_seconds,
                         "timestamp": chosen["start_seconds"] if chosen else 0,
                         "timestamp_method": chosen["method"] if chosen else "clip_start",
-                        "download_route": route,
+                        "download_route": route, **cut,
                         "observed_at": datetime.now(timezone.utc).isoformat()}, replay
 
 
@@ -319,7 +326,8 @@ def refresh(catalog, output, env_file, send, limits, threshold, sources, local=N
                                      start=song_start(metadata))
                     family = song_family(tags)
                     evidence.update(tags=tags, family=family, method=metadata["timestamp_method"],
-                                    route=metadata["download_route"], timestamp=metadata["timestamp"])
+                                    route=metadata["download_route"], timestamp=metadata["timestamp"],
+                                    cut_detail=metadata.get("cut_detail"), replay=metadata.get("replay_status", "peak"))
                     if not family:
                         raise ValueError("conflicting_mood_and_energy")
                     if counts[family] >= goals[family]:
@@ -348,7 +356,8 @@ def refresh(catalog, output, env_file, send, limits, threshold, sources, local=N
                     path, folder, replay)
             batch.append((path, metadata))
             counts[kind] += 1
-        summary = {"accepted": dict(counts), "song_goals": goals, "text_mix": dict(mix or {}),
+        cuts = Counter(f"{row['family']} / {row['method']}" for row in report if row.get("accepted") and row.get("family"))
+        summary = {"accepted": dict(counts), "song_goals": goals, "text_mix": dict(mix or {}), "cuts": dict(cuts),
                    "family_targets": music_plan.targets(mix or {}), "sources": events,
                    "shortfall": {k: goals[k]-counts[k] for k in goals},
                    "before": before, "candidates": report}

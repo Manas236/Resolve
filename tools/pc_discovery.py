@@ -56,23 +56,27 @@ def rank(entries, existing):
 
 
 def balanced_entries(entries):
-    """Keep ranking within each feed without letting a popular feed take every attempt."""
+    """Keep ranking within each feed without letting a popular feed take every attempt.
+    The hand-picked seed list only fills in after the live feeds."""
     pools = defaultdict(list)
-    pins = []
+    pins, seeds = [], []
     for item in entries:
         if item.get("pinned"):
             pins.append(item)
+        elif item.get("discovered_via") == "seed_list":
+            seeds.append(item)
         else:
             pools[item.get("genre") or item["kind"]].append(item)
     yield from pins
     for group in zip_longest(*pools.values()):
         yield from (item for item in group if item)
+    yield from seeds
 
 
 def published_tracks(config, existing, lookup, events):
     """Independent of Spotify embeds. Require a matching artist, exact recording and Topic metadata."""
     for title, artist, genre in config.get("published_tracks", []):
-        seed = {"kind": "song", "title": f"{title} — {artist}", "genre": genre}
+        seed = {"kind": "song", "title": f"{title} — {artist}", "genre": genre, "discovered_via": "seed_list"}
         if asset_keys(seed) & existing:
             continue
         query = f"ytsearch4:{title} {artist} official audio"
@@ -103,8 +107,7 @@ def discover(config, pins, existing, fetch, search=youtube, *, track_limit=45, e
             events.append({"source": target, "error": type(error).__name__})
             return []
 
-    candidates = [{**item, "pinned": True} for item in pins]
-    candidates.extend(published_tracks(config, existing, lookup, events))
+    candidates = [{**item, "pinned": True, "discovered_via": "pin"} for item in pins]
     tracks = {}
     for page in config["spotify_playlists"]:
         try:
@@ -149,8 +152,10 @@ def discover(config, pins, existing, fetch, search=youtube, *, track_limit=45, e
                 event.update(result="matched", watch=item["source"])
                 candidates.append({**item, **seed, "duration": track.duration_seconds,
                                    "genre": genre, "source_pages": sorted(pages),
-                                   "duration_reference": "spotify"})
+                                   "duration_reference": "spotify", "discovered_via": "playlist"})
                 break
+    # After the playlists, so a track found in both keeps its playlist evidence.
+    candidates.extend(published_tracks(config, existing, lookup, events))
 
     for kind, pages in (("song", config["song_articles"]), ("clip", config["training_pages"])):
         links = {}
@@ -172,7 +177,7 @@ def discover(config, pins, existing, fetch, search=youtube, *, track_limit=45, e
                     title = words(item["title"])
                     if not any(tag in title for tag in ("phonk", "gym edit", "montagem", "funk")):
                         continue
-                    item.update(genre="gym_edit", duration_reference="youtube_metadata")
+                    item.update(genre="gym_edit", duration_reference="youtube_metadata", discovered_via="article")
                     if row.get("track") and row.get("artist"):
                         item["title"] = f"{row['track']} — {row['artist']}"
                 item["source_pages"] = appearances
