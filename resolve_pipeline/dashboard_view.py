@@ -46,6 +46,27 @@ def asset_field(asset_id):
     return f'<input type="hidden" name="id" value="{asset_id}">'
 
 
+def music_plan_section(pipeline):
+    """Text mood mix, eligible songs per family and 7-day shortfalls (see music_plan)."""
+    from . import music_plan
+    from .quotes import APPROVED, genre_catalog
+    states = pipeline.quote_states()
+    approved = [q for q in genre_catalog().values() if states.get(q["id"]) in APPROVED]
+    if not pipeline.prepare_moods(approved):
+        return '<section><h3>Music for the next 7 days</h3><p>Checking approved text moods in the background. Refresh shortly.</p></section>'
+    plan = music_plan.summary(pipeline)
+    mix, songs = plan["mix"], plan["songs"]
+    texts = (f"Approved texts: {mix.get('quiet', 0)} quiet ({100 * plan['shares']['quiet']:.0f}%), "
+             f"{mix.get('intense', 0)} intense" + (f", {mix['unclassified']} unclassified" if mix.get("unclassified") else "")
+             + ". F1 speeches are not counted.")
+    families = " · ".join(f"{f.title()}: {songs.get(f, 0)} eligible songs, need {plan['need'][f]} for 7 days, library target {plan['targets'][f]}"
+                          for f in music_plan.FAMILIES)
+    other = ", ".join(f"{n} {label}" for label, n in songs.items() if label not in music_plan.FAMILIES)
+    warnings = "".join(f'<p class="error">{escape(w)}</p>' for w in plan["warnings"])
+    return (f'<section><h3>Music for the next 7 days</h3><p>{escape(texts)}</p><p>{escape(families)}</p>'
+            + (f'<p class="muted">Not counted: {escape(other)}.</p>' if other else "") + warnings + "</section>")
+
+
 def review(pipeline, form):
     editorial = pipeline.editorial()
     video_texts = pipeline.video_texts()
@@ -112,7 +133,7 @@ def review(pipeline, form):
             f'<p class="error">{escape(error or "")}</p>{edit}<div class="actions">{actions}</div></div></article>'
         )
     notice = '<p class="badge">Placeholder / test media never enters the posting queue.</p>'
-    return (warning + notice + '<p class="muted">J / K Navigate · A Approve · R Reject · G Regenerate</p>'
+    return (warning + notice + music_plan_section(pipeline) + '<p class="muted">J / K Navigate · A Approve · R Reject · G Regenerate</p>'
             '<div class="review-grid">' + ("".join(cards) or empty("Make a reel to start reviewing.")) + '</div>')
 
 

@@ -92,6 +92,13 @@ QUIET_MAX = .60
 INTENSE_MIN = .55
 TAG_VERSION = 2
 VIRAL_METHODS = {"youtube_replay", "social", "gemini"}
+# Not viral evidence: the start of the song's most repeated section (see music_cut).
+STRUCTURAL_METHOD = "structural_repeat"
+CUT_METHODS = VIRAL_METHODS | {STRUCTURAL_METHOD}
+
+
+def eligible_method(meta):
+    return meta.get("timestamp_method") in CUT_METHODS
 
 
 def valid_tags(tags):

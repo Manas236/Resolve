@@ -19,7 +19,7 @@ from .dashboard_settings import DEFAULTS, validate_settings
 from .downloader import DownloadExhausted, DownloadRequest, Downloader, Registry
 from .bundles import schema
 from .reels import NoSpeech
-from .speech_edit import (QUIET_MOODS, TAG_VERSION, VIRAL_METHODS, match_distance,
+from .speech_edit import (QUIET_MOODS, STRUCTURAL_METHOD, TAG_VERSION, eligible_method, match_distance,
                           song_start, song_tags, text_mood)
 from .reel_text import checked_text, normalized
 from . import quotes
@@ -464,7 +464,7 @@ class Pipeline:
         for asset_id, name, raw in rows:
             path = Path(name)
             metadata = json.loads(raw) if raw else {}
-            if raw and not include_unverified and metadata.get("timestamp_method") not in VIRAL_METHODS:
+            if raw and not include_unverified and not eligible_method(metadata):
                 continue
             title = metadata.get("title") or path.stem
             try:
@@ -504,7 +504,9 @@ class Pipeline:
                 db.execute("UPDATE reels SET song_id=NULL, music_decision=? WHERE id=?",
                            (json.dumps(speech | {"blocked": True, "reason": reason}), reel_id))
             raise ValueError(reason)
-        distance, asset_id, path, title, metadata, tags = min(matches, key=lambda row: row[0])
+        # Same fit: a replay-backed cut beats a structural one.
+        distance, asset_id, path, title, metadata, tags = min(matches, key=lambda row: (
+            row[0] + (.05 if row[4].get("timestamp_method") == STRUCTURAL_METHOD else 0)))
         offset = song_start(metadata) if metadata else 0
         similarity = "Same mood" if speech["mood"] == tags["mood"] else "Related moods"
         reason = f"{similarity}, energy gap {abs(speech['energy'] - tags['energy']):.2f} at {offset:.1f}s."

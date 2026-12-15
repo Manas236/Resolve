@@ -11,7 +11,7 @@ from resolve_pipeline import quotes
 from resolve_pipeline.config import read_env_file
 from resolve_pipeline.control import Pipeline
 from resolve_pipeline.reels import configured_builder
-from resolve_pipeline.speech_edit import VIRAL_METHODS, song_family, valid_tags
+from resolve_pipeline.speech_edit import eligible_method, song_family, valid_tags
 
 
 def distribution(rows):
@@ -43,8 +43,8 @@ def inventory(pipeline):
             status = "missing"
         elif not raw:
             status = "preview only"
-        elif meta.get("timestamp_method") not in VIRAL_METHODS:
-            status = "unverified timestamp"
+        elif not eligible_method(meta):
+            status = "no usable cut"
         elif not status:
             status = "conflicting tags" if tags else "unmeasurable"
         songs.append(dict(id=identifier, title=meta.get("title", Path(path).stem),

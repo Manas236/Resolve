@@ -25,6 +25,7 @@ from resolve_pipeline.bundles import fetch_inventory, import_bundle, inventory_k
 from resolve_pipeline.config import read_env_file
 from resolve_pipeline.downloader import CONTAINERS, DownloadRequest, validate_media
 from tools import pc_discovery, pc_vision
+from resolve_pipeline import music_plan
 from resolve_pipeline.speech_edit import song_family, song_start, song_tags
 from tools.music_audit import inventory
 from tools.m0_probe import (blocked_text, chosen_timestamp, convert, mp7_convert, probe_energy,
@@ -244,13 +245,19 @@ def source_html(url):
     return html
 
 
-def song_goals(limit, local_status=None):
+def song_goals(limit, local_status=None, mix=None):
+    """Local: refill each family to its target from the approved text mix (music_plan).
+    Weekly server refresh: split the budget by that mix when known, else evenly."""
     if local_status is not None:
-        return {family: max(0, 10 - local_status.get(family, 0)) for family in ("quiet", "intense")}
+        goal = music_plan.targets(mix or {})
+        return {family: max(0, goal[family] - local_status.get(family, 0)) for family in ("quiet", "intense")}
+    if mix and sum(mix.get(f, 0) for f in ("quiet", "intense")):
+        quiet = round(limit * music_plan.shares(mix)["quiet"])
+        return {"quiet": quiet, "intense": limit - quiet}
     return {"quiet": (limit + 1) // 2, "intense": limit // 2}
 
 
-def refresh(catalog, output, env_file, send, limits, threshold, sources, local=None):
+def refresh(catalog, output, env_file, send, limits, threshold, sources, local=None, mix=None):
     settings = read_env_file(env_file) | dict(os.environ)
     pins = []
     if catalog:
@@ -268,7 +275,7 @@ def refresh(catalog, output, env_file, send, limits, threshold, sources, local=N
             with sqlite3.connect(local.database) as db:
                 existing = inventory_keys(db)
         before = inventory(local) if local else None
-        goals = song_goals(limits.get("song", 0), before["status"] if before else None)
+        goals = song_goals(limits.get("song", 0), before["status"] if before else None, mix)
         limits = dict(limits, song=sum(goals.values()))
         if local:
             with sqlite3.connect(local.database) as db:
@@ -341,7 +348,8 @@ def refresh(catalog, output, env_file, send, limits, threshold, sources, local=N
                     path, folder, replay)
             batch.append((path, metadata))
             counts[kind] += 1
-        summary = {"accepted": dict(counts), "song_goals": goals, "sources": events,
+        summary = {"accepted": dict(counts), "song_goals": goals, "text_mix": dict(mix or {}),
+                   "family_targets": music_plan.targets(mix or {}), "sources": events,
                    "shortfall": {k: goals[k]-counts[k] for k in goals},
                    "before": before, "candidates": report}
         write_report(report_path, summary)
@@ -444,14 +452,23 @@ def main():
             with sqlite3.connect(local.database) as db:
                 counts = local_counts(db)
             limits = {kind: max(0, target-counts.get(kind,0)) for kind,target in (("clip",30),("song",20),("speech",0))}
-        refresh(args.catalog, args.output, args.env_file, args.send, limits, threshold, args.sources, local)
+        mix = None
+        if local:
+            # Same classifier as rendering (Gemini when the key is set), so targets match Review.
+            from resolve_pipeline.reels import configured_builder
+            mix = music_plan.approved_text_mix(Pipeline(local.directory, [], reel_builder=configured_builder(settings)))
+            print(f"Approved text mood mix: {dict(mix)}; song targets {music_plan.targets(mix)}")
+        refresh(args.catalog, args.output, args.env_file, args.send, limits, threshold, args.sources, local, mix)
         if local:
             with sqlite3.connect(local.database) as db:
                 counts = local_counts(db)
-            print(f"Dashboard {local.database}: verified clips {counts.get('clip',0)}/30, songs {counts.get('song',0)}/20")
+            goal = music_plan.targets(mix)
+            print(f"Dashboard {local.database}: verified clips {counts.get('clip',0)}/30, songs {counts.get('song',0)}")
             status = inventory(local)["status"]
-            print(f"Eligible music by family: {status}")
-            if counts.get("clip",0)<30 or any(status.get(k, 0) < 10 for k in ("quiet", "intense")):
+            print(f"Eligible music by family: {status} (targets {goal})")
+            for warning in music_plan.shortfalls(mix, status):
+                print(warning)
+            if counts.get("clip",0)<30 or any(status.get(k, 0) < goal[k] for k in ("quiet", "intense")):
                 raise SystemExit("Local library targets remain open. See the discovery report.")
 
 

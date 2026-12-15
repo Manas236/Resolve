@@ -75,4 +75,4 @@ class DiscoveryMusicTests(unittest.TestCase):
                 self.assertEqual(report["stored"],{"reflective / low":2})
                 self.assertEqual(report["measured"],{"defiant / high":2})
                 self.assertEqual(report["eligible"],{"defiant / high":1})
-                self.assertEqual(report["status"],{"unverified timestamp":1,"intense":1})
+                self.assertEqual(report["status"],{"no usable cut":1,"intense":1})
