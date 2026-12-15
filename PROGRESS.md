@@ -1,5 +1,15 @@
 # Resolve progress
 
+## 15 December 2026 — Music gate and proof handoff
+
+Reproduced standard reflective 0.27 → aggressive 0.94 on 84043fc before coding. DECISIONS.md records the diagnosis and alternatives. All active formats now check the selected song before encoding. The text planner reserves compatible distinct songs, and F1 checks its selected passage. Review shows both moods, energies, title and reason. A failed match leaves no song assignment, MP4 or performance attribution. Approved words, the 15-creator/20% gates and standard 20–25 seconds are unchanged.
+
+Windows discovery retains the seven Spotify feeds, adds 18 named release searches on artist Topic channels, interleaves ranked genres and budgets accepted cuts by measured family. Local targets are ten per family. Weekly refresh splits its cap. The PC report records source and lookup results, download errors, selected cut, tag conflicts and shortfalls. Energy alone cannot verify a viral timestamp. A refreshed classifier can still misread emotion, and tempo/RMS can misread a half-time beat or heavily compressed master. Listen to the five cuts before approving.
+
+**Live inventory and editorial proof remain pending.** This checkout has no production SQLite database, media, approved bank, discovery report or server credentials. Before and after counts by mood/energy are unknown. No media were acquired here. The old ten-track M0 probe and synthetic fixtures do not measure production. tools.music_audit snapshots old tags, remeasured cuts, usable tracks and approved-text disagreements. Energy bins are low below 0.40, medium 0.40–0.60 inclusive and high above 0.60. Follow the one prompt in NEEDS_MANAS.md for Windows acquisition and server --music-proof, which writes the five decisions beside the Review outputs.
+
+Regression on Linux, Python 3.12.16. Full unittest discovery ran 128 tests in 124.95 seconds, 126 passed and two opt-in cases skipped. The separate ten-encode rotation run passed both cases. The six-output FFmpeg fixture and a separate five-slot mock proof exercised the render and manifest paths. An earlier run segfaulted during F4. The isolated office test, full suite and ten-encode run passed with fresh NUMBA_CACHE_DIR directories and OPENBLAS_NUM_THREADS=1. The optional browser test could not launch because the system Chromium binary was absent and the Playwright download was blocked. Review HTML assertions and dashboard HTTP tests passed. No Windows, live Gemini or real song results are claimed.
+
 ## 7 December review pass (Claude)
 
 - F1 is speech captions only. The builder always renders it with no hook or extra lines, and the `--hook`/`--quote` overrides are gone.
