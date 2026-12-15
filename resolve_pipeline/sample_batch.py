@@ -7,8 +7,9 @@ import sqlite3
 
 from . import quotes
 from .poetry import reading_seconds
-from .speech_edit import match_distance, song_family
+from .speech_edit import QUIET_MOODS, match_distance, song_family
 
+PROOF_SLOTS = ("quiet", "defiant", "quiet", "defiant", "quiet")
 OFFICE_FORMATS = ("P", "L", "F4") * 2
 
 
@@ -58,9 +59,20 @@ def inspect_batch(pipeline, formats=OFFICE_FORMATS, *, imported=True):
             if creators < required:
                 issues.append(f"Import {required-creators} more speech creators with speaker or creator metadata.")
             continue
-        pool = quotes.genre_choices(fmt, (), (), states, rows)
-        for q in pool:
-            q.update(pipeline.classify_text(q))
+        pool = []
+        proof = fmt in PROOF_SLOTS
+        for actual in (("P", "L", "F4") if proof else (fmt,)):
+            if requirements.get(actual):
+                continue
+            for q in quotes.genre_choices(actual, (), (), states, rows):
+                q.update(pipeline.classify_text(q))
+                if proof:
+                    if reading_seconds(q["text"], actual) > 25:
+                        continue
+                    if q["mood"] not in (QUIET_MOODS if fmt == "quiet" else {"defiant"}):
+                        continue
+                    q["proof_format"] = actual
+                pool.append(q)
         pool.sort(key=lambda q: (reading_seconds(q["text"], fmt) > 25, q["id"] in excluded))
         pools[fmt] = pool
         creators = len({q["creator"] for q in pool})
@@ -78,30 +90,34 @@ def inspect_batch(pipeline, formats=OFFICE_FORMATS, *, imported=True):
         issues.append(f"Need {needed-len(authors)} additional distinct approved sample creators.")
 
 
-    song_pool = None
+    song_pool = []
+    if not issues and any(fmt != "F1" for fmt in formats):
+        with closing(sqlite3.connect(pipeline.database)) as db:
+            song_pool = pipeline.song_options(db, imported)
+        totals = Counter(song_family(row[-1]) for row in song_pool)
+        report.append(f"Eligible songs before rotation: {totals['quiet']} quiet, {totals['intense']} intense.")
+
+    def options_for(index, q):
+        blocked = recent_songs[:max(0, 5-index)]
+        text = q | {"extended": reading_seconds(q["text"], formats[index]) > 25}
+        distances = []
+        for identifier, _, _, _, tags in song_pool:
+            distance = match_distance(text, tags)
+            if identifier not in blocked and distance is not None:
+                distances.append((distance, identifier))
+        return [identifier for _, identifier in sorted(distances)]
+
+    # F1 must wait for the actual speech passage at render time.
+    edges = [{q["id"]: options_for(i, q) for q in pools[fmt]} if fmt != "F1" else None
+             for i, fmt in enumerate(formats)]
+    possible = [sorted({song for ids in choices.values() for song in ids}) if choices is not None else None
+                for choices in edges]
+
     def pair_music(batch):
-        nonlocal song_pool
-        if not any(q and "text" in q for q in batch):
-            return batch
-        if song_pool is None:
-            with closing(sqlite3.connect(pipeline.database)) as db:
-                song_pool = pipeline.song_options(db, imported)
-            totals = Counter(song_family(row[-1]) for row in song_pool)
-            report.append(f"Eligible songs before rotation: {totals['quiet']} quiet, {totals['intense']} intense.")
-        options = []
-        for index,q in enumerate(batch):
-            blocked = recent_songs[:max(0,5-index)]
-            if not q or "text" not in q:
-                # F1 has no transcript until the builder has selected a passage.
-                options.append(None)
-                continue
-            text = q | {"extended": reading_seconds(q["text"], formats[index]) > 25}
-            distances = []
-            for identifier, _, _, _, tags in song_pool:
-                distance = match_distance(text, tags)
-                if identifier not in blocked and distance is not None:
-                    distances.append((distance, identifier))
-            options.append([identifier for _, identifier in sorted(distances)])
+        options = possible.copy()
+        for index, q in enumerate(batch):
+            if edges[index] is not None:
+                options[index] = edges[index][q["id"]]
         owners = {}
         def place(slot, seen):
             for song in options[slot]:
@@ -144,16 +160,19 @@ def inspect_batch(pipeline, formats=OFFICE_FORMATS, *, imported=True):
 
     plan = assign(0,set(),[],0,len(formats),False)
     if plan is not None and not issues:
-        for budget in range(len(formats)+1):
+        max_extended = sum(any("text" in q and reading_seconds(q["text"], fmt) > 25
+                               for q in pools[fmt]) for fmt in formats)
+        for budget in range(max_extended+1):
             matched = assign(0,set(),[],0,budget,True)
             if matched is not None:
                 plan = matched
                 break
         else:
+            plan = None
             moods = sorted({q["mood"] for pool in pools.values() for q in pool if "mood" in q})
             issues.append("No complete music assignment after rotation. Need distinct viral cuts matching mood and energy for "
                           + ", ".join(moods) + ".")
-    if plan is None:
+    if plan is None and not issues:
         for more in range(1, len(formats)+1):
             example = assign(0,set(),[],more,len(formats),False)
             if example is not None:

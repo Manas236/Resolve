@@ -99,3 +99,31 @@ class MusicGate(unittest.TestCase):
             tags = song_tags(self.song, "sad phonk slowed", start=105)
             decode.assert_called_once_with(self.song, limit=25, start=105)
             self.assertIsNone(match_distance(self.quiet,tags))
+
+    def test_five_proof_slots_require_approved_distinct_creators_and_compatible_songs(self):
+        from resolve_pipeline.sample_batch import inspect_batch, PROOF_SLOTS
+        rows = {}
+        options = []
+        with sqlite3.connect(self.pipe.database) as db:
+            for i,slot in enumerate(PROOF_SLOTS):
+                quiet = slot == "quiet"
+                text = "I remember the quiet." if quiet else "I refuse to back down."
+                rows[str(i)] = dict(id=str(i), creator=str(i), text=text, formats=["L"])
+                for kind in ("clip","song"):
+                    path = self.root/f"{i}.{kind}"
+                    path.touch()
+                    db.execute("INSERT INTO library(path,kind) VALUES(?,?)", (str(path),kind))
+                options.append((i,path,slot,{},self.quiet if quiet else self.loud))
+        with patch.object(quotes,"genre_catalog",return_value=rows):
+            for key in rows:
+                self.pipe.set_quote_state(key,"active")
+            self.pipe.song_options.return_value = options[:-1]
+            self.assertIn("No complete music assignment",str(inspect_batch(self.pipe,PROOF_SLOTS,imported=False)[1]))
+            self.pipe.song_options.return_value = options
+            _, issues, plan = inspect_batch(self.pipe,PROOF_SLOTS,imported=False)
+            self.assertFalse(issues)
+            self.assertEqual(len({q["reserved_song"] for q in plan}),5)
+            for slot,q in zip(PROOF_SLOTS,plan):
+                self.assertEqual(q["mood"], "reflective" if slot == "quiet" else "defiant")
+                self.assertEqual(q["proof_format"], "L")
+                self.assertEqual(options[q["reserved_song"]][2], slot)
