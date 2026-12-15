@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from .jit_guard import librosa_lock
 from .reel_text import gemini_json
 
 QUIET_MOODS = {"calm resolve", "grief-to-strength", "melancholic", "reflective"}
@@ -116,13 +117,14 @@ def song_start(meta):
 
 def song_tags(path, title, *, start=0):
     """Measure the section we actually mix. A source hint cannot override loud audio."""
-    import librosa
     import numpy as np
 
     pcm = decode_speech(path, limit=25, start=start)
     if not pcm.size:
         raise ValueError("Song has no audio samples.")
-    tempo, _ = librosa.beat.beat_track(y=pcm, sr=16000)
+    with librosa_lock():  # see jit_guard: concurrent JIT cache writes segfault
+        import librosa
+        tempo, _ = librosa.beat.beat_track(y=pcm, sr=16000)
     bpm = float(np.atleast_1d(tempo)[0])
     rms = float(np.sqrt(np.mean(pcm ** 2)))
     if not np.isfinite([bpm, rms]).all() or rms < .001:

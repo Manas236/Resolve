@@ -4,6 +4,7 @@ import subprocess
 from textwrap import wrap
 
 from .captions import _ass_text, _ass_time
+from .jit_guard import librosa_lock
 
 FONTS = Path(__file__).with_name("fonts")
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "research" / "caption_presets"
@@ -15,7 +16,6 @@ PRESETS = {
 
 
 def music_markers(song, offset, duration):
-    import librosa
     from scipy.signal import find_peaks
     import numpy as np
 
@@ -28,8 +28,10 @@ def music_markers(song, offset, duration):
     if samples.size < 2048 or not np.any(samples):
         return []
     rate = 22050
-    envelope = librosa.onset.onset_strength(y=samples, sr=rate)
-    _, beats = librosa.beat.beat_track(onset_envelope=envelope, sr=rate)
+    with librosa_lock():  # see jit_guard: concurrent JIT cache writes segfault
+        import librosa
+        envelope = librosa.onset.onset_strength(y=samples, sr=rate)
+        _, beats = librosa.beat.beat_track(onset_envelope=envelope, sr=rate)
     strength = float(np.max(envelope))
     onsets, _ = find_peaks(envelope, prominence=max(1e-6, strength * 0.07), distance=3)
     scored = {int(frame): 1.0 for frame in beats}
