@@ -37,6 +37,8 @@ class Pipeline:
         self.downloader = downloader if downloader is not None else Downloader(Registry(()), {}, self.directory / "downloads")
         self.reel_builder = reel_builder
         self._text_moods = {}
+        self._mood_worker = None
+        self._mood_lock = Lock()
         self.database = self.directory / "reels.sqlite3"
         self.render_lock = Lock()
         self.lifecycle = Lock()
@@ -348,8 +350,6 @@ class Pipeline:
                     -music.get(row[2], {}).get("source_appearances", 0)))
                 if production_only:
                     songs = [row for row in songs if row[2] in music]
-                if not songs and not getattr(self.reel_builder, "generate_captions", False):
-                    raise ValueError("Add an active song before rendering")
             if production_only and not db.execute(
                     "SELECT 1 FROM library JOIN imported_media USING(path) WHERE library.kind='speech' "
                     "AND imported_media.kind='speech' AND retired=0 LIMIT 1").fetchone():
@@ -428,12 +428,31 @@ class Pipeline:
                   if tags else "No clip in this library has mood tags yet; retained the queued training clip.")
         return identifier, Path(name), segment_starts([meta])[0] if meta else 0, reason
 
+    def _mood_signature(self, row):
+        return (row["text"], str(row.get("mood")), str(row.get("energy")),
+                bool(getattr(self.reel_builder, "gemini_key", "")))
+
     def classify_text(self, row):
-        key = getattr(self.reel_builder, "gemini_key", "")
-        signature = (row["text"], str(row.get("mood")), str(row.get("energy")), bool(key))
+        signature = self._mood_signature(row)
         if signature not in self._text_moods:
+            key = getattr(self.reel_builder, "gemini_key", "")
             self._text_moods[signature] = text_mood(row["text"], key, row)
         return self._text_moods[signature]
+
+    def prepare_moods(self, rows):
+        """Keep external classification calls off the dashboard request thread."""
+        if not getattr(self.reel_builder, "gemini_key", ""):
+            return True
+        with self._mood_lock:
+            missing = [row for row in rows if self._mood_signature(row) not in self._text_moods]
+            if missing and not (self._mood_worker and self._mood_worker.is_alive()):
+                self._mood_worker = Thread(target=self._fill_moods, args=(missing,), daemon=True)
+                self._mood_worker.start()
+            return not missing
+
+    def _fill_moods(self, rows):
+        for row in rows:
+            self.classify_text(row)
 
     def song_options(self, db, production, *, include_unverified=False):
         rows = db.execute("""SELECT library.id,library.path,imported_media.metadata FROM library
@@ -518,7 +537,7 @@ class Pipeline:
                     song = db.execute("SELECT path FROM library WHERE id=?", (song_id,)).fetchone()
                     clip = db.execute("SELECT id FROM library WHERE path=?", (source,)).fetchone()
                     # No provisional song is needed to classify an approved text or speech.
-                    if song is None and getattr(self.reel_builder, "generate_captions", False) is True:
+                    if song is None and format_id in {"P", "L", "F4", "F1"}:
                         song = ("",)
                     if song is None or clip is None:
                         raise ValueError("A reel media source is no longer available")
@@ -528,13 +547,9 @@ class Pipeline:
                         (source, song[0]))}
                     production = source in imported and (song[0] in imported or not song[0])
                     styling = {}
-                    if getattr(self.reel_builder, "generate_captions", False) is True and format_id != "F1":
+                    if format_id in {"P", "L", "F4"}:
                         context = imported.get(source, {}).get("title") or "gym training"
-                        video_text = json.loads(stored_text) if stored_text else None
-                        if format_id in {"L", "P", "F4"}:
-                            video_text = None
-                        if video_text is None:
-                            video_text = self._reserve_video_text(db, reel_id, format_id, context, planned_text)
+                        video_text = self._reserve_video_text(db, reel_id, format_id, context, planned_text)
                         styling = {"video_text": video_text, "caption_preset": self.settings()["caption_preset"]}
                     if format_id == "F1":
                         voice = db.execute("""SELECT library.path,metadata FROM library LEFT JOIN imported_media
@@ -558,7 +573,7 @@ class Pipeline:
                         self.reel_builder(*args, speech_source=Path(voice[0]), starts=starts,
                                           select_music=select_music, **styling)
                         song_id = db.execute("SELECT song_id FROM reels WHERE id=?", (reel_id,)).fetchone()[0]
-                    elif format_id in {"P", "L", "F4"} and styling:
+                    elif format_id in {"P", "L", "F4"}:
                         from .poetry import reading_seconds
                         mood = self.classify_text(video_text) | {
                             "extended": reading_seconds(video_text["text"], format_id) > 25}
@@ -570,10 +585,8 @@ class Pipeline:
                             db.execute("UPDATE reels SET source=? WHERE id=?", (str(video), reel_id))
                         self.reel_builder(video, path, args[2], format_id, starts=(start, offset, 0), **styling)
                         song_id = db.execute("SELECT song_id FROM reels WHERE id=?", (reel_id,)).fetchone()[0]
-                    elif production:
-                        self.reel_builder(*args, starts=segment_starts([imported[source], imported[song[0]]]), **styling)
                     else:
-                        self.reel_builder(*args, **styling)
+                        raise ValueError("Unsupported or retired reel format.")
                     self.performance.register(reel_id, song_id, clip[0], format_id)
                 else:
                     self._render_preview(reel_id, source)

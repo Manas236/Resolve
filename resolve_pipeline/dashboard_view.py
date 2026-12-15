@@ -231,13 +231,17 @@ def quotes_page(pipeline, form, fields):
                        for key, value in filters.items())
     items = [f'<form method="get" action="/quotes">{controls}<button>Search</button></form>']
     from .sample_batch import inspect_batch
-    report, issues, _ = inspect_batch(pipeline)
+    from .quotes import APPROVED
+    bank = genre_catalog()
+    if pipeline.prepare_moods(q for q in bank.values() if states.get(q["id"]) in APPROVED):
+        report, issues, _ = inspect_batch(pipeline)
+    else:
+        report, issues = [], ["Checking approved text moods in the background. Refresh for sample readiness."]
     items.append("<section><h3>Six-reel sample readiness</h3>" + "".join(
         f"<p>{escape(line)}</p>" for line in dict.fromkeys(report + (issues or ["Ready to render the six samples."]))) + "</section>")
     from .quotes import production_bank
     from .genre_rank import rankings
     from .poetry import reading_seconds
-    bank = genre_catalog()
     shares, blockers = production_bank(bank, states)
     total = sum(shares.values())
     items.append(f"<section><h3>Production posting bank</h3><p>{len(shares)}/15 creators, maximum share 20%. "
