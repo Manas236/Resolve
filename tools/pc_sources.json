@@ -8,6 +8,26 @@
     "https://open.spotify.com/embed/playlist/2y2NGgjkbAm11Auw3YZqZZ",
     "https://open.spotify.com/embed/playlist/37i9dQZF1DX17GkScaAekA"
   ],
+  "published_tracks": [
+    ["snowfall", "Øneheart", "ambient"],
+    ["Resonance", "HOME", "ambient"],
+    ["Aruarian Dance", "Nujabes", "lo-fi"],
+    ["Experience", "Ludovico Einaudi", "dark academia"],
+    ["Nuvole Bianche", "Ludovico Einaudi", "dark academia"],
+    ["Idea 10", "Gibran Alcocer", "melancholic"],
+    ["Idea 22", "Gibran Alcocer", "melancholic"],
+    ["Je te laisserai des mots", "Patrick Watson", "melancholic"],
+    ["Jacob and the Stone", "Emile Mosseri", "ambient"],
+    ["Merry-Go-Round of Life", "Joe Hisaishi", "dark academia"],
+    ["Gymnopédie No. 1", "Erik Satie", "piano"],
+    ["Sweden", "C418", "ambient"],
+    ["Chamber of Reflection", "Mac DeMarco", "melancholic"],
+    ["Space Song", "Beach House", "melancholic"],
+    ["The Night We Met", "Lord Huron", "melancholic"],
+    ["Affection", "Jinsang", "lo-fi"],
+    ["i was only temporary", "my head is empty", "ambient"],
+    ["Memory Reboot", "VØJ", "melancholic"]
+  ],
   "song_articles": [
     "https://www.nolimitsphonk.com/tools/music-for-video/"
   ],

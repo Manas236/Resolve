@@ -55,13 +55,64 @@ def rank(entries, existing):
             yield item
 
 
-def discover(config, pins, existing, fetch, search=youtube, *, track_limit=45):
+def balanced_entries(entries):
+    """Keep ranking within each feed without letting a popular feed take every attempt."""
+    pools = defaultdict(list)
+    pins = []
+    for item in entries:
+        if item.get("pinned"):
+            pins.append(item)
+        else:
+            pools[item.get("genre") or item["kind"]].append(item)
+    yield from pins
+    for group in zip_longest(*pools.values()):
+        yield from (item for item in group if item)
+
+
+def published_tracks(config, existing, lookup, events):
+    """Independent of Spotify embeds. Require a matching artist, exact recording and Topic metadata."""
+    for title, artist, genre in config.get("published_tracks", []):
+        seed = {"kind": "song", "title": f"{title} — {artist}", "genre": genre}
+        if asset_keys(seed) & existing:
+            continue
+        query = f"ytsearch4:{title} {artist} official audio"
+        event = {"source": query, "genre": genre, "result": "no_matching_release"}
+        events.append(event)
+        for row in lookup(query):
+            item = video_item(row, "song", query)
+            if not item or not (row.get("channel") or "").endswith(" - Topic"):
+                continue
+            if words(row.get("track") or item["title"]) != words(title):
+                continue
+            if words(artist) not in words(row.get("artist") or row["channel"]):
+                continue
+            event.update(result="matched", watch=item["source"])
+            yield {**item, **seed, "duration_reference": "youtube_metadata"}
+            break
+
+
+def discover(config, pins, existing, fetch, search=youtube, *, track_limit=45, events=None):
+    events = [] if events is None else events
+
+    def lookup(target):
+        try:
+            return search(target)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            if str(error) == "provider_challenge":
+                raise
+            events.append({"source": target, "error": type(error).__name__})
+            return []
+
     candidates = [{**item, "pinned": True} for item in pins]
+    candidates.extend(published_tracks(config, existing, lookup, events))
     tracks = {}
     for page in config["spotify_playlists"]:
         try:
             playlist = spotify_playlist_tracks(fetch(page))
+            events.append({"source": page, "genre": config.get("playlist_genres", {}).get(page, "phonk"),
+                           "parsed_tracks": len(playlist)})
         except (ValueError, OSError) as error:
+            events.append({"source": page, "error": str(error)})
             print(f"Spotify source skipped ({type(error).__name__}).")
             continue
         for track in playlist:
@@ -80,15 +131,22 @@ def discover(config, pins, existing, fetch, search=youtube, *, track_limit=45):
     # Interleave feeds before the lookup budget is exhausted by the first playlist.
     balanced = [entry for group in zip_longest(*by_genre.values()) for entry in group if entry]
     for track, pages, seed, genre in balanced[:track_limit]:
-        for row in search(f"ytsearch4:{track.title} {track.artist} official audio"):
+        event = {"source": sorted(pages), "genre": genre, "title": seed["title"], "result": "no_results"}
+        events.append(event)
+        for row in lookup(f"ytsearch4:{track.title} {track.artist} official audio"):
+            event["result"] = "invalid_video"
             item = video_item(row, "song", sorted(pages)[0])
             if item is None:
                 continue
             title = words(item["title"])
             artist = words(track.artist.split(",")[0])
-            if (abs(item["duration"] - track.duration_seconds) <= 3
-                    and words(track.title) in title
+            if abs(item["duration"] - track.duration_seconds) > 3:
+                event["result"] = "duration_mismatch"
+                continue
+            event["result"] = "title_or_artist_mismatch"
+            if (words(track.title) in title
                     and (artist in title or artist in words(row.get("channel") or row.get("uploader") or ""))):
+                event.update(result="matched", watch=item["source"])
                 candidates.append({**item, **seed, "duration": track.duration_seconds,
                                    "genre": genre, "source_pages": sorted(pages),
                                    "duration_reference": "spotify"})
@@ -101,11 +159,12 @@ def discover(config, pins, existing, fetch, search=youtube, *, track_limit=45):
                 for url in article_watch_links(fetch(page)):
                     links.setdefault(url, []).append(page)
             except (OSError, ValueError) as error:
+                events.append({"source": page, "error": str(error)})
                 print(f"Article source skipped ({type(error).__name__}).")
         for url, appearances in list(links.items())[:30]:
             if asset_keys({"kind": kind, "source": url}) & existing:
                 continue
-            for row in search(url):
+            for row in lookup(url):
                 item = video_item(row, kind, appearances[0])
                 if not item:
                     continue
@@ -119,12 +178,12 @@ def discover(config, pins, existing, fetch, search=youtube, *, track_limit=45):
                 item["source_pages"] = appearances
                 candidates.append(item)
     for query in config["training_searches"]:
-        for row in search(f"ytsearch15:{query}"):
+        for row in lookup(f"ytsearch15:{query}"):
             item = video_item(row, "clip", f"youtube-search:{query}")
             if item:
                 candidates.append(item)
     for query in config.get("cinematic_searches", []):
-        for row in search(f"ytsearch15:{query}"):
+        for row in lookup(f"ytsearch15:{query}"):
             item = video_item(row, "clip", f"youtube-search:{query}")
             if item:
                 candidates.append({**item, "content": "dark_cinematic"})
@@ -138,4 +197,4 @@ def discover(config, pins, existing, fetch, search=youtube, *, track_limit=45):
             for field in ("spotify_id", "genre", "duration_reference"):
                 if field in item:
                     previous.setdefault(field, item[field])
-    return list(rank(merged.values(), existing))
+    return list(balanced_entries(rank(merged.values(), existing)))

@@ -25,6 +25,8 @@ from resolve_pipeline.bundles import fetch_inventory, import_bundle, inventory_k
 from resolve_pipeline.config import read_env_file
 from resolve_pipeline.downloader import CONTAINERS, DownloadRequest, validate_media
 from tools import pc_discovery, pc_vision
+from resolve_pipeline.speech_edit import song_family, song_start, song_tags
+from tools.music_audit import inventory
 from tools.m0_probe import (blocked_text, chosen_timestamp, convert, mp7_convert, probe_energy,
                             probe_replay, read_corpus, write_report, preview_result, NoRedirect, run_sample)
 
@@ -97,6 +99,8 @@ def checked_asset(item, directory):
     replay = probe_replay(url)
     if replay.get("status") == "challenge_detected" or replay.get("http_status") in {401, 403, 429}:
         raise ValueError("provider_challenge")
+    if kind == "song" and replay.get("status") != "peak":
+        raise ValueError("no_viral_replay")
     try:
         media_path, route = acquire(url, kind, directory), "yt-dlp"
         verified = verify_asset(media_path, item)
@@ -107,9 +111,11 @@ def checked_asset(item, directory):
         fallback_dir.mkdir()
         media_path, route = fallback(item, fallback_dir)
         verified = verify_asset(media_path, item)
-    energy = probe_energy(media_path)
+    energy = {} if kind == "song" else probe_energy(media_path)
     chosen = chosen_timestamp(replay, {}, {"status": "unavailable"}, {"status": "unavailable"},
                               {"duration_seconds": verified.duration_seconds, "energy": energy})
+    if kind == "song" and (not chosen or chosen["method"] != "youtube_replay"):
+        raise ValueError("invalid_viral_replay")
     if chosen is None and kind != "clip":
         raise ValueError("no_usable_timestamp")
     return media_path, {**item, "duration": verified.duration_seconds,
@@ -238,6 +244,12 @@ def source_html(url):
     return html
 
 
+def song_goals(limit, local_status=None):
+    if local_status is not None:
+        return {family: max(0, 10 - local_status.get(family, 0)) for family in ("quiet", "intense")}
+    return {"quiet": (limit + 1) // 2, "intense": limit // 2}
+
+
 def refresh(catalog, output, env_file, send, limits, threshold, sources, local=None):
     settings = read_env_file(env_file) | dict(os.environ)
     pins = []
@@ -255,11 +267,9 @@ def refresh(catalog, output, env_file, send, limits, threshold, sources, local=N
         if local:
             with sqlite3.connect(local.database) as db:
                 existing = inventory_keys(db)
-        entries = pc_discovery.discover(json.loads(sources.read_text(encoding="utf-8")),
-                                        pins, existing, source_html)
-        report = []
-        vision = None
-        counts, attempts = Counter(), Counter()
+        before = inventory(local) if local else None
+        goals = song_goals(limits.get("song", 0), before["status"] if before else None)
+        limits = dict(limits, song=sum(goals.values()))
         if local:
             with sqlite3.connect(local.database) as db:
                 old = Counter(json.loads(raw).get("content") for path, raw in db.execute(
@@ -267,10 +277,25 @@ def refresh(catalog, output, env_file, send, limits, threshold, sources, local=N
                     "WHERE m.kind='clip' AND l.retired=0 AND l.kind=m.kind") if Path(path).is_file())
             group_limits = {group: max(0,15-old[group]) for group in ("physical_training","dark_cinematic")}
             limits["clip"] = sum(group_limits.values())
+        config = json.loads(sources.read_text(encoding="utf-8"))
+        if not limits["song"]:
+            config.update(spotify_playlists=[], song_articles=[], published_tracks=[])
+        if not limits.get("clip"):
+            config.update(training_pages=[], training_searches=[], cinematic_searches=[])
+        report, events = [], []
+        try:
+            entries = pc_discovery.discover(config, pins, existing, source_html, events=events)
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            write_report(report_path, {"sources": events, "error": str(error), "before": before})
+            raise
+        vision = None
+        counts, attempts = Counter(), Counter()
         batch = []
         for index, item in enumerate(entries):
             kind = item["kind"]
-            if counts[kind] >= limits[kind] or attempts[kind] >= limits[kind] * 5:
+            if counts[kind] >= limits.get(kind, 0) or attempts[kind] >= max(20 if kind == "song" else 0, limits[kind] * 5):
+                continue
+            if kind == "song" and item.get("genre") in {"gym_edit", "phonk"} and counts["intense"] >= goals["intense"]:
                 continue
             cinematic = item.get("content") == "dark_cinematic"
             group = "dark_cinematic" if cinematic else "physical_training"
@@ -279,8 +304,22 @@ def refresh(catalog, output, env_file, send, limits, threshold, sources, local=N
             attempts[kind] += 1
             folder = root / str(index)
             folder.mkdir()
+            evidence = {"source": item["source"], "genre": item.get("genre"), "pages": item.get("source_pages", [])}
             try:
                 path, metadata, replay = checked_asset(item, folder)
+                if kind == "song":
+                    tags = song_tags(path, item.get("title", "") + " " + item.get("genre", ""),
+                                     start=song_start(metadata))
+                    family = song_family(tags)
+                    evidence.update(tags=tags, family=family, method=metadata["timestamp_method"],
+                                    route=metadata["download_route"], timestamp=metadata["timestamp"])
+                    if not family:
+                        raise ValueError("conflicting_mood_and_energy")
+                    if counts[family] >= goals[family]:
+                        raise ValueError("family_already_full")
+                    counts[family] += 1
+                    metadata["music_tags"] = tags
+                    report.append({**evidence, "accepted": True})
                 if kind == "clip":
                     if vision is None:
                         vision = pc_vision.TrainingVision(threshold)
@@ -292,26 +331,32 @@ def refresh(catalog, output, env_file, send, limits, threshold, sources, local=N
                     metadata.update(content=group, vision=score)
                     counts[group] += 1
             except (ValueError, OSError, subprocess.SubprocessError) as error:
-                report.append({"source": item["source"], "error": str(error)})
+                report.append({**evidence, "error": str(error)})
                 if str(error) == "provider_challenge":
                     break
                 continue
-            if local and kind == "song":
-                from resolve_pipeline.speech_edit import song_tags
-                metadata["music_tags"] = song_tags(path, item.get("title","") + " " + item.get("genre",""), "")
             if kind == "song" and item.get("title") and item.get("duration"):
                 metadata["previews"] = catalog_previews(
                     {**item, "id": str(index), "reference_seconds": item["duration"]},
                     path, folder, replay)
             batch.append((path, metadata))
             counts[kind] += 1
-        write_report(report_path, {"accepted": dict(counts), "candidates": report})
+        summary = {"accepted": dict(counts), "song_goals": goals, "sources": events,
+                   "shortfall": {k: goals[k]-counts[k] for k in goals},
+                   "before": before, "candidates": report}
+        write_report(report_path, summary)
+        if any(summary["shortfall"].values()):
+            print(f"Song shortfall {summary['shortfall']}. See {report_path}.")
         if not batch:
+            if local:
+                write_report(report_path, {**summary, "after": before})
             print(f"No new eligible media. See {report_path}.")
             return
         write_bundle(output, batch)
     if local:
         import_bundle(local, output)
+        summary["after"] = inventory(local)
+        write_report(report_path, summary)
     if send:
         sync_bundle(output, settings)
 
@@ -404,7 +449,9 @@ def main():
             with sqlite3.connect(local.database) as db:
                 counts = local_counts(db)
             print(f"Dashboard {local.database}: verified clips {counts.get('clip',0)}/30, songs {counts.get('song',0)}/20")
-            if counts.get("clip",0)<30 or counts.get("song",0)<20:
+            status = inventory(local)["status"]
+            print(f"Eligible music by family: {status}")
+            if counts.get("clip",0)<30 or any(status.get(k, 0) < 10 for k in ("quiet", "intense")):
                 raise SystemExit("Local library targets remain open. See the discovery report.")
 
 
