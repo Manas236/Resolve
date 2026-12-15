@@ -1,5 +1,23 @@
 # Resolve decisions
 
+## 15 December 2026 — Block unsuitable music before encoding
+
+Diagnosis on main 84043fc, before implementation
+
+- Reproduced with one option in Pipeline._match_song. Reflective 0.27 selected aggressive gym phonk 0.94 at standard length (distance 1.32). The identical extended request raised ValueError. The cross-family penalty only changed ordering. P, L and F4 call the matcher after reserving a quote. F1 calls it after passage selection. inspect_batch skipped music entirely for standard batches and allowed anything for short slots in mixed batches. Enqueue also favored phonk for a provisional ID, which could appear on a failed card.
+- P/L/F4 used stored harvest tags directly. tools/harvest_text asks Gemini vision for mood and energy and defaults to reflective/0.4. The standalone text_mood helper was unused. Its fallback called “I refused to say goodbye. I still miss her in the quiet.” defiant/0.75. This reproduces a classifier risk, not a measured error rate on approved texts. F1 used Gemini passage tags or calm resolve and microphone RMS.
+- Song tags measured tempo and RMS on the first 90 seconds, even when the replay peak was later. Title/genre keywords could call a loud slowed edit calm, and optional title-only Gemini could override the audio heuristic. Local PC imports persisted these guesses without Gemini. Server refresh bundles omitted them. Cached tags and imported tags were reused.
+- pc_sources.json has 7 Spotify feeds, 3 default phonk, 1 sad phonk and 3 labeled slowed reverb, melancholic and dark academia. The one article admits only phonk/gym/funk terms. Spotify's 45 lookups interleave genres, then rank flattens them by popularity/recency. Matching requires title, artist and duration within 3 seconds. Local acquisition stops at 20 total even with zero quiet tracks. Weekly refresh has a shared cap. No mood minimum. chosen_timestamp prefers replay, then in this path falls through to loudest audio. No genre rejection there, but a loud section need not be viral. Reports omit successful songs and playlist/lookup attrition.
+- Git has zero live library files, approval databases or weekly reports. The M0 probe has 10 historical song targets (6/3/1 from the first three feeds, 0 from the four added feeds). It cannot establish live counts, whether later downloads succeeded or why any particular feed failed. No office snapshot was available. Measure both sides on the actual machine, including missing, unknown and ineligible rows.
+
+Considered increasing quiet feed weights alone, enforcing a distance cutoff alone, and hand-labeling the entire catalog. The first still allows wrong matches, the second leaves depleted pools and stale tags, and the third depends on repeated manual work.
+
+Decision before coding
+
+- Apply one eligibility rule before ranking in planning and rendering. Require valid same-family tags, bounded energy and distance, with the existing tighter 0.25 extended rule. Quiet energy ceiling 0.60, intense floor 0.55, standard distance at most 0.40 (including 0.20 for a sibling mood). No cross-family fallback, even for pins. F1 checks the actual transcript at render time. Save blocked decisions for Review.
+- Classify approved words without editing them, use conservative quiet cues against false defiance, and show provenance. Re-measure legacy songs at the cut with versioned caching. Use measured intensity as a veto and treat source labels as hints. Require replay or independently cross-checked viral timestamps for imported songs. Do not promote energy peaks to viral evidence.
+- Balance by usable tags on Windows, targeting 10 quiet and 10 intense locally and a split weekly budget. Add published-track discovery beyond the single phonk article, keep per-source outcomes and report any shortfall. Preserve the creator gates, standard durations, existing rotation and separate server rendering. Verify with fixtures here and use approved texts and real songs for the five production-media proofs after office sync.
+
 ## 1 December follow-up — samples, posting and reading time
 
 Allow approvals during bank building regardless of creator share. Six P/L/F4 samples require six distinct approved creators. Fifteen approved creators and a maximum 20% share apply when reserving the daily batch and posting. Previous share rules for approval clicks and sample gates are superseded.
